@@ -17,16 +17,17 @@ class PrintcraftSeeder extends Seeder
     {
         PricingSetting::current();
 
-        // Tööala (mm) on täidetud ainult mudelitel, mille mõõdud on teada. Ülejäänud kontrolli ja täida.
+        // Tööala (mm) tootja andmetel. H2D: kahe düüsi kogu tööala.
+        // Võimsus: keskmine PLA printimisel. Bambu (v.a P3C) tootja mõõtmised, P3C, K2 Plus ja SV08 Max hinnang.
         $printers = [
-            ['name' => 'Bambu Lab H2D', 'model' => 'H2D', 'build' => [350, 320, 325]],
-            ['name' => 'Bambu Lab H2S #1', 'model' => 'H2S', 'build' => [340, 320, 340]],
-            ['name' => 'Bambu Lab H2S #2', 'model' => 'H2S', 'build' => [340, 320, 340]],
-            ['name' => 'Bambu Lab P1S', 'model' => 'P1S', 'build' => [256, 256, 256]],
-            ['name' => 'Bambu Lab P2S', 'model' => 'P2S', 'build' => [null, null, null]],
-            ['name' => 'Bambu Lab P3S', 'model' => 'P3S', 'build' => [null, null, null]],
-            ['name' => 'Creality K2 Plus', 'model' => 'K2 Plus', 'build' => [350, 350, 350]],
-            ['name' => 'Sovol SV08 Max', 'model' => 'SV08 Max', 'build' => [500, 500, 500]],
+            ['name' => 'Bambu Lab H2D', 'model' => 'H2D', 'build' => [350, 320, 325], 'watts' => 200],
+            ['name' => 'Bambu Lab H2S #1', 'model' => 'H2S', 'build' => [340, 320, 340], 'watts' => 200],
+            ['name' => 'Bambu Lab H2S #2', 'model' => 'H2S', 'build' => [340, 320, 340], 'watts' => 200],
+            ['name' => 'Bambu Lab P1S', 'model' => 'P1S', 'build' => [256, 256, 256], 'watts' => 105],
+            ['name' => 'Bambu Lab P2S', 'model' => 'P2S', 'build' => [256, 256, 256], 'watts' => 200],
+            ['name' => 'Bambu Lab P3C', 'model' => 'P3C', 'build' => [256, 256, 260], 'watts' => 200],
+            ['name' => 'Creality K2 Plus', 'model' => 'K2 Plus', 'build' => [350, 350, 350], 'watts' => 300],
+            ['name' => 'Sovol SV08 Max', 'model' => 'SV08 Max', 'build' => [500, 500, 500], 'watts' => 400],
         ];
 
         foreach ($printers as $printer) {
@@ -37,6 +38,7 @@ class PrintcraftSeeder extends Seeder
                     'build_x' => $printer['build'][0],
                     'build_y' => $printer['build'][1],
                     'build_z' => $printer['build'][2],
+                    'power_watts' => $printer['watts'],
                 ],
             );
         }
@@ -58,7 +60,11 @@ class PrintcraftSeeder extends Seeder
         foreach ($materials as [$name, $description, $price]) {
             Material::firstOrCreate(
                 ['name' => $name],
-                ['description' => $description, 'price_per_kg' => $price],
+                [
+                    'description' => $description,
+                    'price_per_kg' => $price,
+                    'out_of_stock' => in_array($name, ['ASA', 'PA6-CF', 'PPS-CF'], true),
+                ],
             );
         }
     }

@@ -11,15 +11,17 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $name
  * @property string|null $description
  * @property string|null $price_per_kg
+ * @property bool $out_of_stock
  * @property bool $is_active
  */
-#[Fillable(['name', 'description', 'price_per_kg', 'is_active'])]
+#[Fillable(['name', 'description', 'price_per_kg', 'out_of_stock', 'is_active'])]
 class Material extends Model
 {
     protected function casts(): array
     {
         return [
             'price_per_kg' => 'decimal:2',
+            'out_of_stock' => 'boolean',
             'is_active' => 'boolean',
         ];
     }

@@ -27,7 +27,7 @@ class PrintcraftPagesTest extends TestCase
         $this->seed(PrintcraftSeeder::class);
         $this->actingAs(User::factory()->create());
 
-        $this->get(route('dashboard'))->assertOk()->assertSee('Printerid kasutusel');
+        $this->get(route('dashboard'))->assertOk()->assertSee('Vajab tähelepanu');
         $this->get(route('printers.index'))->assertOk()->assertSee('Bambu Lab H2D');
         $this->get(route('materials.index'))->assertOk()->assertSee('PETG');
         $this->get(route('parameters.edit'))->assertOk()->assertSee('Hinnaparameetrid');
@@ -51,6 +51,7 @@ class PrintcraftPagesTest extends TestCase
             ->set('name', 'Test printer')
             ->set('purchase_price', '2000')
             ->set('annual_maintenance', '150')
+            ->set('utilization_percent', '50')
             ->call('save')
             ->assertHasNoErrors();
 
@@ -68,6 +69,18 @@ class PrintcraftPagesTest extends TestCase
             ->set('name', 'PLA')
             ->call('save')
             ->assertHasErrors(['name' => 'unique']);
+    }
+
+    public function test_material_stock_can_be_toggled(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $material = Material::create(['name' => 'PETG', 'price_per_kg' => 25]);
+
+        Livewire::test('pages::materials.index')
+            ->call('toggleStock', $material->id)
+            ->assertSee('Pole laos');
+
+        $this->assertTrue($material->fresh()->out_of_stock);
     }
 
     public function test_parameters_can_be_saved(): void

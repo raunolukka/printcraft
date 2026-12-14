@@ -166,6 +166,7 @@ new #[Title('Printerid')] class extends Component {
         </flux:callout>
     @endif
 
+    <div class="pc-sheet overflow-x-auto px-5">
     <flux:table>
         <flux:table.columns>
             <flux:table.column>Nimi</flux:table.column>
@@ -185,7 +186,7 @@ new #[Title('Printerid')] class extends Component {
                     <flux:table.cell variant="strong">
                         {{ $printer->name }}
                         @unless ($printer->is_active)
-                            <flux:badge size="sm" class="ms-2">Pole kasutusel</flux:badge>
+                            <span class="ms-2 font-normal text-pc-muted">pole kasutusel</span>
                         @endunless
                     </flux:table.cell>
                     <flux:table.cell>{{ $printer->buildVolumeLabel() ?? '–' }}</flux:table.cell>
@@ -195,7 +196,7 @@ new #[Title('Printerid')] class extends Component {
                     <flux:table.cell align="end">{{ $printer->power_watts }} W</flux:table.cell>
                     <flux:table.cell align="end">
                         @if ($rate === null)
-                            <flux:badge size="sm" color="amber">Hind puudub</flux:badge>
+                            <span class="text-amber-700">hind puudub</span>
                         @else
                             <span class="font-medium">{{ \App\Support\Format::eur($rate, 2) }}/h</span>
                         @endif
@@ -211,6 +212,7 @@ new #[Title('Printerid')] class extends Component {
             @endforelse
         </flux:table.rows>
     </flux:table>
+    </div>
 
     <flux:modal name="printer-form" class="w-full md:w-[36rem]">
         <form wire:submit="save" class="space-y-6">

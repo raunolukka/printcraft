@@ -23,6 +23,11 @@
     --color-pc-grey-light: #c2c2c2;
     --color-pc-grey: #797979;
 
+    /* Tööala: logo kolmnurga tahud */
+    --color-pc-canvas: #f5f5f5;
+    --color-pc-rule: #d6d6d6;
+    --color-pc-muted: #666666;
+
     --color-zinc-50: #fafafa;
     --color-zinc-100: #f5f5f5;
     --color-zinc-200: #e5e5e5;
@@ -98,4 +103,24 @@ select:focus[data-flux-control] {
 /* Sisselogimise taust nagu Printcrafti bänneril */
 @utility pc-auth-bg {
     background: radial-gradient(circle at 72% 45%, var(--color-pc-600) 0%, #2c1849 38%, var(--color-pc-950) 78%);
+}
+
+/* Külgriba: aktiivne punkt on õhuke lavendlijoon, mitte täidetud kast */
+.pc-sidebar [data-flux-sidebar-item][data-current] {
+    background: transparent;
+    border-color: transparent;
+    color: var(--color-white);
+    box-shadow: inset 2px 0 0 var(--color-pc-lavender);
+    border-radius: 0;
+}
+
+.pc-sidebar [data-flux-sidebar-item]:hover {
+    border-radius: 0;
+}
+
+/* Tabelid valgel paberil */
+.pc-sheet {
+    background: var(--color-white);
+    border: 1px solid var(--color-pc-rule);
+    border-radius: 12px;
 }

@@ -13,6 +13,7 @@ new #[Title('Materjalid')] class extends Component {
     public string $name = '';
     public string $description = '';
     public string $price_per_kg = '';
+    public bool $out_of_stock = false;
     public bool $is_active = true;
 
     #[Computed]
@@ -36,6 +37,7 @@ new #[Title('Materjalid')] class extends Component {
         $this->name = $material->name;
         $this->description = (string) $material->description;
         $this->price_per_kg = (string) $material->price_per_kg;
+        $this->out_of_stock = $material->out_of_stock;
         $this->is_active = $material->is_active;
 
         Flux::modal('material-form')->show();
@@ -47,6 +49,7 @@ new #[Title('Materjalid')] class extends Component {
             'name' => ['required', 'string', 'max:50', Rule::unique('materials', 'name')->ignore($this->editingId)],
             'description' => ['nullable', 'string', 'max:255'],
             'price_per_kg' => ['nullable', 'numeric', 'min:0', 'max:10000'],
+            'out_of_stock' => ['boolean'],
             'is_active' => ['boolean'],
         ], attributes: [
             'name' => 'nimi',
@@ -73,10 +76,23 @@ new #[Title('Materjalid')] class extends Component {
         unset($this->materials);
     }
 
+    /**
+     * Linnuke tabelis: materjal on laost otsas / jälle olemas.
+     */
+    public function toggleStock(int $id): void
+    {
+        $material = Material::findOrFail($id);
+        $material->update(['out_of_stock' => ! $material->out_of_stock]);
+
+        Flux::toast(text: $material->out_of_stock ? "{$material->name}: pole laos." : "{$material->name}: laos olemas.");
+
+        unset($this->materials);
+    }
+
     private function resetForm(): void
     {
         $this->resetValidation();
-        $this->reset(['editingId', 'name', 'description', 'price_per_kg', 'is_active']);
+        $this->reset(['editingId', 'name', 'description', 'price_per_kg', 'out_of_stock', 'is_active']);
     }
 }; ?>
 
@@ -97,11 +113,13 @@ new #[Title('Materjalid')] class extends Component {
         </flux:callout>
     @endif
 
+    <div class="pc-sheet overflow-x-auto px-5">
     <flux:table>
         <flux:table.columns>
             <flux:table.column>Materjal</flux:table.column>
             <flux:table.column>Kasutusala</flux:table.column>
             <flux:table.column align="end">Hind €/kg</flux:table.column>
+            <flux:table.column align="center">Pole laos</flux:table.column>
             <flux:table.column></flux:table.column>
         </flux:table.columns>
 
@@ -111,16 +129,28 @@ new #[Title('Materjalid')] class extends Component {
                     <flux:table.cell variant="strong">
                         {{ $material->name }}
                         @unless ($material->is_active)
-                            <flux:badge size="sm" class="ms-2">Pole kasutusel</flux:badge>
+                            <span class="ms-2 font-normal text-pc-muted">pole kasutusel</span>
                         @endunless
+                        @if ($material->out_of_stock)
+                            <span class="ms-2 font-normal text-red-700">pole laos</span>
+                        @endif
                     </flux:table.cell>
                     <flux:table.cell>{{ $material->description ?? '–' }}</flux:table.cell>
                     <flux:table.cell align="end">
                         @if ($material->price_per_kg === null)
-                            <flux:badge size="sm" color="amber">Hind puudub</flux:badge>
+                            <span class="text-amber-700">hind puudub</span>
                         @else
                             {{ \App\Support\Format::eur($material->price_per_kg) }}
                         @endif
+                    </flux:table.cell>
+                    <flux:table.cell align="center">
+                        <input
+                            type="checkbox"
+                            class="size-4 cursor-pointer accent-pc-700 dark:accent-pc-lavender"
+                            @checked($material->out_of_stock)
+                            wire:click="toggleStock({{ $material->id }})"
+                            aria-label="{{ $material->name }} pole laos"
+                        />
                     </flux:table.cell>
                     <flux:table.cell align="end">
                         <flux:button size="sm" variant="ghost" icon="pencil-square" wire:click="edit({{ $material->id }})">Muuda</flux:button>
@@ -128,11 +158,12 @@ new #[Title('Materjalid')] class extends Component {
                 </flux:table.row>
             @empty
                 <flux:table.row>
-                    <flux:table.cell colspan="4">Materjale pole veel lisatud.</flux:table.cell>
+                    <flux:table.cell colspan="5">Materjale pole veel lisatud.</flux:table.cell>
                 </flux:table.row>
             @endforelse
         </flux:table.rows>
     </flux:table>
+    </div>
 
     <flux:modal name="material-form" class="w-full md:w-[30rem]">
         <form wire:submit="save" class="space-y-6">
@@ -145,7 +176,10 @@ new #[Title('Materjalid')] class extends Component {
 
             <flux:input wire:model="description" label="Kasutusala" placeholder="nt välistingimused, autod" />
 
-            <flux:checkbox wire:model="is_active" label="Kasutusel" />
+            <div class="flex flex-wrap gap-6">
+                <flux:checkbox wire:model="out_of_stock" label="Pole laos" />
+                <flux:checkbox wire:model="is_active" label="Kasutusel" />
+            </div>
 
             <div class="flex justify-end gap-2">
                 <flux:modal.close>

@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="dark">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
         @include('partials.head')
     </head>
-    <body class="min-h-screen bg-white dark:bg-[#0e0819]">
-        <flux:sidebar sticky collapsible="mobile" class="border-e border-zinc-200 bg-zinc-50 dark:border-pc-900 dark:bg-pc-black">
+    <body class="min-h-screen bg-pc-canvas text-zinc-900 antialiased">
+        <flux:sidebar sticky collapsible="mobile" class="dark pc-sidebar border-e-0 bg-pc-black">
             <flux:sidebar.header>
-                <a href="{{ route('dashboard') }}" wire:navigate class="flex items-center rounded-lg bg-pc-black px-3 py-2">
-                    <x-app-logo class="h-8 w-auto" />
+                <a href="{{ route('dashboard') }}" wire:navigate class="block px-2 pt-2 pb-4">
+                    <x-app-logo class="h-10 w-auto" />
                 </a>
                 <flux:sidebar.collapse class="lg:hidden" />
             </flux:sidebar.header>
