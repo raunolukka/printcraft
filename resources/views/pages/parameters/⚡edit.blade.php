@@ -27,6 +27,10 @@ new #[Title('Hinnaparameetrid')] class extends Component {
         foreach ($this->fields() as $field) {
             $this->{$field} = (string) $setting->{$field};
         }
+
+        if (! in_array((int) $this->quote_validity_days, [3, 7, 14], true)) {
+            $this->quote_validity_days = '14';
+        }
     }
 
     public function save(): void
@@ -38,7 +42,7 @@ new #[Title('Hinnaparameetrid')] class extends Component {
             'electricity_price' => ['required', 'numeric', 'min:0', 'max:10'],
             'buffer_factor' => ['required', 'numeric', 'min:1', 'max:5'],
             'setup_minutes' => ['required', 'numeric', 'min:0', 'max:600'],
-            'quote_validity_days' => ['required', 'integer', 'min:1', 'max:365'],
+            'quote_validity_days' => ['required', 'integer', 'in:3,7,14'],
             'company_name' => ['nullable', 'string', 'max:150'],
             'company_reg_code' => ['nullable', 'string', 'max:30'],
             'company_address' => ['nullable', 'string', 'max:255'],
@@ -126,8 +130,11 @@ new #[Title('Hinnaparameetrid')] class extends Component {
             </div>
 
             <div class="grid gap-4 sm:grid-cols-2">
-                <flux:input wire:model="company_bank_account" label="Pangakonto (IBAN)" />
-                <flux:input wire:model="quote_validity_days" label="Pakkumise kehtivus (päeva)" type="number" step="1" min="1" />
+                <flux:select wire:model="quote_validity_days" label="Pakkumise vaikimisi kehtivus">
+                    <flux:select.option value="3">3 päeva</flux:select.option>
+                    <flux:select.option value="7">7 päeva</flux:select.option>
+                    <flux:select.option value="14">14 päeva</flux:select.option>
+                </flux:select>
             </div>
         </div>
 

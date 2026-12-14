@@ -7,7 +7,9 @@
         @php
             $nav = [
                 ['dashboard', 'dashboard', 'Ülevaade'],
+                ['orders.index', 'orders.*', 'Tellimused'],
                 ['calculator.index', 'calculator.*', 'Kalkulaator'],
+                ['customers.index', 'customers.*', 'Kliendid'],
                 ['printers.index', 'printers.*', 'Printerid'],
                 ['materials.index', 'materials.*', 'Materjalid'],
                 ['parameters.edit', 'parameters.*', 'Hinnaparameetrid'],

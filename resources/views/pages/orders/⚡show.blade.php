@@ -1,0 +1,447 @@
+<?php
+
+use App\Enums\DeliveryMethod;
+use App\Enums\OrderSource;
+use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\PricingSetting;
+use App\Models\Quote;
+use App\Support\Quotes\QuoteBuilder;
+use Flux\Flux;
+use Illuminate\Validation\Rule;
+use Livewire\Attributes\Computed;
+use Livewire\Component;
+
+new class extends Component {
+    public Order $order;
+
+    // Tellimuse andmed
+    public string $status = '';
+    public string $title = '';
+    public string $description = '';
+    public string $source = '';
+    public string $received_at = '';
+    public string $due_date = '';
+    public string $delivery_method = '';
+    public string $invoice_number = '';
+    public string $invoice_date = '';
+    public string $payment_status = '';
+    public string $notes = '';
+
+    // Detaili muutmine
+    public ?int $editingItemId = null;
+    public string $item_name = '';
+    public string $item_actual_labor = '';
+    public string $item_failed = '';
+
+    // Pakkumine
+    public int $quote_valid_days = 14;
+    public string $quote_language = 'et';
+    public string $quote_lead_time = '';
+    public string $quote_delivery = '';
+    public string $quote_note = '';
+
+    public function mount(Order $order): void
+    {
+        $this->order = $order;
+        $this->fillForm();
+
+        $default = PricingSetting::current()->quote_validity_days;
+        $this->quote_valid_days = in_array($default, Quote::VALIDITY_DAYS, true) ? $default : 14;
+        $this->quote_language = $order->customer->language === 'en' ? 'en' : 'et';
+        $this->quote_delivery = $order->delivery_method?->value ?? '';
+    }
+
+    public function rendering($view, $data): void
+    {
+        $view->title($this->order->number.' '.$this->order->title);
+    }
+
+    #[Computed]
+    public function items()
+    {
+        return $this->order->items()->with('printer')->get();
+    }
+
+    #[Computed]
+    public function quotes()
+    {
+        return $this->order->quotes()->get();
+    }
+
+    public function updatedStatus(string $value): void
+    {
+        $status = OrderStatus::tryFrom($value);
+        if ($status === null) {
+            return;
+        }
+
+        $this->order->update([
+            'status' => $status,
+            'answered_at' => $this->order->answered_at ?? ($status !== OrderStatus::Inquiry ? now() : null),
+        ]);
+        Flux::toast(text: 'Staatus: '.$status->label().'.');
+    }
+
+    public function save(): void
+    {
+        $data = $this->validate([
+            'title' => ['required', 'string', 'max:200'],
+            'description' => ['nullable', 'string', 'max:5000'],
+            'source' => ['required', Rule::enum(OrderSource::class)],
+            'received_at' => ['required', 'date'],
+            'due_date' => ['nullable', 'date'],
+            'delivery_method' => ['nullable', Rule::enum(DeliveryMethod::class)],
+            'invoice_number' => ['nullable', 'string', 'max:50'],
+            'invoice_date' => ['nullable', 'date'],
+            'payment_status' => ['required', Rule::enum(PaymentStatus::class)],
+            'notes' => ['nullable', 'string', 'max:5000'],
+        ], attributes: [
+            'title' => 'pealkiri', 'received_at' => 'saabumise kuupäev', 'due_date' => 'tähtaeg',
+            'invoice_number' => 'arve number', 'invoice_date' => 'arve kuupäev',
+        ]);
+
+        foreach ($data as $key => $value) {
+            if ($value === '') {
+                $data[$key] = null;
+            }
+        }
+
+        $this->order->update($data);
+        Flux::toast(variant: 'success', text: 'Tellimus salvestatud.');
+    }
+
+    public function editItem(int $id): void
+    {
+        $item = $this->findItem($id);
+
+        $this->resetValidation();
+        $this->editingItemId = $item->id;
+        $this->item_name = $item->name;
+        $this->item_actual_labor = (string) ($item->actual_labor_minutes ?? '');
+        $this->item_failed = (string) ($item->failed_attempts ?? '');
+
+        Flux::modal('item-form')->show();
+    }
+
+    public function saveItem(): void
+    {
+        $data = $this->validate([
+            'item_name' => ['required', 'string', 'max:200'],
+            'item_actual_labor' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            'item_failed' => ['nullable', 'integer', 'min:0', 'max:1000'],
+        ], attributes: [
+            'item_name' => 'nimetus', 'item_actual_labor' => 'tegelik tööaeg', 'item_failed' => 'ebaõnnestunud katsed',
+        ]);
+
+        $this->findItem($this->editingItemId)->update([
+            'name' => $data['item_name'],
+            'actual_labor_minutes' => $data['item_actual_labor'] === '' || $data['item_actual_labor'] === null ? null : (int) $data['item_actual_labor'],
+            'failed_attempts' => $data['item_failed'] === '' || $data['item_failed'] === null ? null : (int) $data['item_failed'],
+        ]);
+
+        Flux::modal('item-form')->close();
+        Flux::toast(variant: 'success', text: 'Detail salvestatud.');
+        unset($this->items);
+    }
+
+    public function deleteItem(int $id): void
+    {
+        $this->findItem($id)->delete();
+        unset($this->items);
+        Flux::toast(text: 'Detail eemaldatud.');
+    }
+
+    public function createQuote(): void
+    {
+        $data = $this->validate([
+            'quote_valid_days' => ['required', 'integer', Rule::in(Quote::VALIDITY_DAYS)],
+            'quote_language' => ['required', 'in:et,en'],
+            'quote_lead_time' => ['nullable', 'string', 'max:100'],
+            'quote_delivery' => ['nullable', Rule::enum(DeliveryMethod::class)],
+            'quote_note' => ['nullable', 'string', 'max:2000'],
+        ], attributes: [
+            'quote_valid_days' => 'kehtivus', 'quote_lead_time' => 'valmimisaeg', 'quote_note' => 'märkus',
+        ]);
+
+        try {
+            $quote = QuoteBuilder::create(
+                order: $this->order,
+                validDays: (int) $data['quote_valid_days'],
+                language: $data['quote_language'],
+                leadTime: $data['quote_lead_time'],
+                delivery: DeliveryMethod::tryFrom((string) $data['quote_delivery']),
+                note: $data['quote_note'],
+                userId: auth()->id(),
+            );
+        } catch (\InvalidArgumentException $e) {
+            $this->addError('quote', $e->getMessage());
+
+            return;
+        }
+
+        $this->order->refresh();
+        $this->status = $this->order->status->value;
+        unset($this->quotes);
+
+        Flux::toast(variant: 'success', text: "Pakkumine {$quote->number} koostatud.");
+        $this->dispatch('open-pdf', url: route('quotes.pdf', $quote));
+    }
+
+    private function findItem(?int $id): OrderItem
+    {
+        return $this->order->items()->whereKey($id)->firstOrFail();
+    }
+
+    private function fillForm(): void
+    {
+        $o = $this->order;
+        $this->status = $o->status->value;
+        $this->title = $o->title;
+        $this->description = (string) $o->description;
+        $this->source = $o->source->value;
+        $this->received_at = $o->received_at->toDateString();
+        $this->due_date = (string) $o->due_date?->toDateString();
+        $this->delivery_method = (string) $o->delivery_method?->value;
+        $this->invoice_number = (string) $o->invoice_number;
+        $this->invoice_date = (string) $o->invoice_date?->toDateString();
+        $this->payment_status = $o->payment_status->value;
+        $this->notes = (string) $o->notes;
+    }
+}; ?>
+
+@php
+    $eur = fn ($v) => \App\Support\Format::eur($v);
+    $fmt = fn ($v, $d = 2) => \App\Support\Format::number($v, $d);
+    $items = $this->items;
+    $total = (float) $items->sum('total_price');
+    $cost = (float) $items->sum('cost');
+    $customer = $order->customer;
+    $hours = fn (int $minutes) => intdiv($minutes, 60).' h '.($minutes % 60).' min';
+@endphp
+
+<section class="w-full" x-on:open-pdf.window="window.open($event.detail.url, '_blank')">
+    <div class="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+            <a href="{{ route('orders.index') }}" wire:navigate class="text-sm text-pc-muted hover:text-black">Tellimused</a>
+            <h1 class="mt-1 font-heading text-2xl font-bold tracking-tight text-black">
+                {{ $order->number }} <span class="font-semibold text-zinc-700">{{ $order->title }}</span>
+            </h1>
+            <p class="mt-1 text-sm text-zinc-700">
+                {{ $customer->name }}@if ($customer->contact_person), {{ $customer->contact_person }}@endif
+                @if ($customer->email)
+                    <a href="mailto:{{ $customer->email }}" class="ms-2 underline decoration-pc-rule underline-offset-4 hover:decoration-black">{{ $customer->email }}</a>
+                @endif
+                @if ($customer->phone)<span class="ms-2">{{ $customer->phone }}</span>@endif
+            </p>
+        </div>
+        <div class="flex items-center gap-2">
+            <span class="inline-block size-2.5 rounded-full {{ $order->status->dotClass() }}"></span>
+            <flux:select wire:model.live="status" class="w-56" aria-label="Staatus">
+                @foreach (\App\Enums\OrderStatus::cases() as $case)
+                    <flux:select.option :value="$case->value">{{ $case->label() }}</flux:select.option>
+                @endforeach
+            </flux:select>
+        </div>
+    </div>
+
+    @if (session('status'))
+        <p class="mb-6 border-l-2 border-pc-700 bg-white px-4 py-2 text-sm text-black">{{ session('status') }}</p>
+    @endif
+
+    <div class="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.6fr)]">
+        <div class="space-y-8">
+            {{-- Detailid --}}
+            <div class="pc-sheet">
+                <div class="flex flex-wrap items-center justify-between gap-3 border-b border-pc-rule/70 px-5 py-3">
+                    <h2 class="font-heading text-base font-semibold text-black">Detailid</h2>
+                    <flux:button size="sm" icon="calculator" :href="route('calculator.index', ['tellimus' => $order->id])" wire:navigate>Lisa detail kalkulaatoriga</flux:button>
+                </div>
+
+                @if ($items->isEmpty())
+                    <p class="px-5 py-6 text-sm text-pc-muted">Detaile pole veel. Arvuta hind kalkulaatoris ja salvesta see sellele tellimusele.</p>
+                @else
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm tabular-nums">
+                            <thead>
+                                <tr class="border-b border-pc-rule text-left text-xs text-pc-muted">
+                                    <th class="px-5 py-2 font-medium">Nimetus</th>
+                                    <th class="px-3 py-2 font-medium">Printer</th>
+                                    <th class="px-3 py-2 text-right font-medium">Kogus</th>
+                                    <th class="px-3 py-2 text-right font-medium">Printimine</th>
+                                    <th class="px-3 py-2 text-right font-medium">Kulu</th>
+                                    <th class="px-3 py-2 text-right font-medium">Hind</th>
+                                    <th class="px-3 py-2 text-right font-medium">Marginaal</th>
+                                    <th class="px-3 py-2 text-right font-medium" title="Tegeliku tööaja ja ebaõnnestunud katsete järgi">Tegelik</th>
+                                    <th class="px-5 py-2"></th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-pc-rule/50">
+                                @foreach ($items as $item)
+                                    @php($actual = $item->actualMargin())
+                                    <tr wire:key="item-{{ $item->id }}">
+                                        <td class="px-5 py-2">
+                                            <span class="text-black">{{ $item->name }}</span>
+                                            @if ($item->materials)
+                                                <span class="block text-xs text-pc-muted">{{ $item->materials }}, {{ $fmt($item->grams, 0) }} g</span>
+                                            @endif
+                                        </td>
+                                        <td class="px-3 py-2 whitespace-nowrap text-zinc-700">{{ $item->printer?->name ?? '–' }}</td>
+                                        <td class="px-3 py-2 text-right whitespace-nowrap">{{ $item->quantity }} tk</td>
+                                        <td class="px-3 py-2 text-right whitespace-nowrap text-zinc-700">{{ $hours($item->print_minutes) }}</td>
+                                        <td class="px-3 py-2 text-right whitespace-nowrap text-zinc-700">{{ $eur($item->cost) }}</td>
+                                        <td class="px-3 py-2 text-right whitespace-nowrap text-black">{{ $eur($item->total_price) }}</td>
+                                        <td class="px-3 py-2 text-right whitespace-nowrap text-zinc-700">{{ $item->margin() === null ? '–' : $fmt($item->margin(), 0).' %' }}</td>
+                                        <td @class(['px-3 py-2 text-right whitespace-nowrap', 'text-pc-muted' => $actual === null, 'text-red-700' => $actual !== null && $actual < 20, 'text-zinc-700' => $actual !== null && $actual >= 20])>
+                                            {{ $actual === null ? '–' : $fmt($actual, 0).' %' }}
+                                        </td>
+                                        <td class="px-5 py-2 text-right whitespace-nowrap">
+                                            <flux:dropdown align="end">
+                                                <flux:button size="sm" variant="ghost" icon="ellipsis-horizontal" aria-label="Tegevused" />
+                                                <flux:menu>
+                                                    <flux:menu.item icon="pencil-square" wire:click="editItem({{ $item->id }})">Muuda ja märgi tegelik töö</flux:menu.item>
+                                                    <flux:menu.item icon="calculator" :href="route('calculator.index', ['tellimus' => $order->id, 'detail' => $item->id])" wire:navigate>Arvuta uuesti</flux:menu.item>
+                                                    <flux:menu.separator />
+                                                    <flux:menu.item icon="trash" variant="danger" wire:click="deleteItem({{ $item->id }})" wire:confirm="Eemaldada detail „{{ $item->name }}“?">Eemalda</flux:menu.item>
+                                                </flux:menu>
+                                            </flux:dropdown>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                            <tfoot>
+                                <tr class="border-t border-pc-rule font-semibold">
+                                    <td class="px-5 py-2 text-black" colspan="4">Kokku, km-ta</td>
+                                    <td class="px-3 py-2 text-right text-zinc-700">{{ $eur($cost) }}</td>
+                                    <td class="px-3 py-2 text-right text-black">{{ $eur($total) }}</td>
+                                    <td class="px-3 py-2 text-right text-zinc-700">{{ $total > 0 ? $fmt((1 - $cost / $total) * 100, 0).' %' : '–' }}</td>
+                                    <td colspan="2"></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                @endif
+            </div>
+
+            {{-- Pakkumine --}}
+            <div class="pc-sheet">
+                <div class="border-b border-pc-rule/70 px-5 py-3">
+                    <h2 class="font-heading text-base font-semibold text-black">Hinnapakkumine</h2>
+                </div>
+
+                <form wire:submit="createQuote" class="space-y-4 p-5">
+                    <div class="grid gap-4 md:grid-cols-[auto_10rem_minmax(0,1fr)_minmax(0,1fr)] md:items-end">
+                        <flux:radio.group wire:model="quote_valid_days" label="Kehtib" variant="segmented">
+                            @foreach (\App\Models\Quote::VALIDITY_DAYS as $days)
+                                <flux:radio :value="$days" :label="$days.' päeva'" />
+                            @endforeach
+                        </flux:radio.group>
+                        <flux:select wire:model="quote_language" label="Keel">
+                            <flux:select.option value="et">Eesti</flux:select.option>
+                            <flux:select.option value="en">Inglise</flux:select.option>
+                        </flux:select>
+                        <flux:input wire:model="quote_lead_time" label="Valmimisaeg" placeholder="näiteks 5 tööpäeva" />
+                        <flux:select wire:model="quote_delivery" label="Tarneviis" placeholder="Ei näita">
+                            @foreach (\App\Enums\DeliveryMethod::cases() as $case)
+                                <flux:select.option :value="$case->value">{{ $case->label() }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                    </div>
+                    <flux:textarea wire:model="quote_note" label="Märkus pakkumisel" rows="2" placeholder="Jääb PDF-il hinnatabeli alla" />
+                    @error('quote') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
+                    <div class="flex items-center justify-between gap-4">
+                        <p class="text-sm text-pc-muted">PDF võtab read ja hinnad praeguste detailide järgi. Ettevõtte andmed tulevad hinnaparameetritest.</p>
+                        <flux:button type="submit" variant="primary" icon="document-text" :disabled="$items->isEmpty()">Koosta PDF</flux:button>
+                    </div>
+                </form>
+
+                @if ($this->quotes->isNotEmpty())
+                    <table class="w-full border-t border-pc-rule/70 text-sm tabular-nums">
+                        <thead>
+                            <tr class="border-b border-pc-rule text-left text-xs text-pc-muted">
+                                <th class="px-5 py-2 font-medium">Pakkumine</th>
+                                <th class="px-3 py-2 font-medium">Kuupäev</th>
+                                <th class="px-3 py-2 font-medium">Kehtib kuni</th>
+                                <th class="px-3 py-2 font-medium">Keel</th>
+                                <th class="px-5 py-2 text-right font-medium">Summa</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-pc-rule/50">
+                            @foreach ($this->quotes as $quote)
+                                <tr wire:key="quote-{{ $quote->id }}">
+                                    <td class="px-5 py-2">
+                                        <a href="{{ route('quotes.pdf', $quote) }}" target="_blank" class="text-black underline decoration-pc-rule underline-offset-4 hover:decoration-black">{{ $quote->number }}</a>
+                                    </td>
+                                    <td class="px-3 py-2 text-zinc-700">{{ $quote->issued_at->format('d.m.Y') }}</td>
+                                    <td @class(['px-3 py-2', 'text-pc-muted line-through' => $quote->valid_until->endOfDay()->isPast(), 'text-zinc-700' => ! $quote->valid_until->endOfDay()->isPast()])>{{ $quote->valid_until->format('d.m.Y') }}</td>
+                                    <td class="px-3 py-2 text-zinc-700">{{ strtoupper($quote->language) }}</td>
+                                    <td class="px-5 py-2 text-right text-black">{{ $eur($quote->total) }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                @endif
+            </div>
+        </div>
+
+        {{-- Tellimuse andmed --}}
+        <form wire:submit="save" class="pc-sheet space-y-4 p-5">
+            <h2 class="font-heading text-base font-semibold text-black">Tellimuse andmed</h2>
+
+            <flux:input wire:model="title" label="Pealkiri" />
+            <flux:textarea wire:model="description" label="Kirjeldus" rows="3" />
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <flux:select wire:model="source" label="Kust tuli">
+                    @foreach (\App\Enums\OrderSource::cases() as $case)
+                        <flux:select.option :value="$case->value">{{ $case->label() }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+                <flux:input wire:model="received_at" label="Saabus" type="date" />
+                <flux:input wire:model="due_date" label="Tähtaeg" type="date" />
+                <flux:select wire:model="delivery_method" label="Tarneviis" placeholder="Pole teada">
+                    @foreach (\App\Enums\DeliveryMethod::cases() as $case)
+                        <flux:select.option :value="$case->value">{{ $case->label() }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+            </div>
+
+            <flux:separator variant="subtle" />
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <flux:input wire:model="invoice_number" label="Arve number" />
+                <flux:input wire:model="invoice_date" label="Arve kuupäev" type="date" />
+            </div>
+            <flux:select wire:model="payment_status" label="Makse">
+                @foreach (\App\Enums\PaymentStatus::cases() as $case)
+                    <flux:select.option :value="$case->value">{{ $case->label() }}</flux:select.option>
+                @endforeach
+            </flux:select>
+
+            <flux:textarea wire:model="notes" label="Sisemised märkused" rows="3" />
+
+            <div class="flex justify-end">
+                <flux:button type="submit" variant="primary">Salvesta</flux:button>
+            </div>
+        </form>
+    </div>
+
+    <flux:modal name="item-form" class="w-full md:w-[30rem]">
+        <form wire:submit="saveItem" class="space-y-5">
+            <flux:heading size="lg">Detail</flux:heading>
+            <flux:input wire:model="item_name" label="Nimetus pakkumisel" />
+            <div class="grid gap-4 sm:grid-cols-2">
+                <flux:input wire:model="item_actual_labor" label="Tegelik tööaeg, min" type="number" step="1" min="0" description="Seadistus ja järeltöötlus kokku" />
+                <flux:input wire:model="item_failed" label="Ebaõnnestunud plaate" type="number" step="1" min="0" description="Iga katse lisab ühe plaadi materjali ja masinaaja" />
+            </div>
+            <div class="flex justify-end gap-2">
+                <flux:modal.close>
+                    <flux:button variant="ghost">Tühista</flux:button>
+                </flux:modal.close>
+                <flux:button type="submit" variant="primary">Salvesta</flux:button>
+            </div>
+        </form>
+    </flux:modal>
+</section>

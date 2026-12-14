@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\Material;
+use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\PricingSetting;
 use App\Models\Printer;
 use App\Support\Format;
@@ -8,6 +10,7 @@ use App\Support\Pricing\PriceCalculator;
 use App\Support\ThreeMf\SliceInfo;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 new #[Title('Kalkulaator')] class extends Component {
@@ -32,11 +35,114 @@ new #[Title('Kalkulaator')] class extends Component {
     /** @var array{file: string, printer_model: string|null, plates: list<array{index: int, seconds: int, grams: float, objects: int}>}|null */
     public ?array $import = null;
 
+    /** Tellimus, millele tulemus salvestatakse */
+    #[Url(as: 'tellimus')]
+    public ?int $order_id = null;
+
+    /** Olemasolev detail, mida arvutatakse uuesti */
+    #[Url(as: 'detail')]
+    public ?int $item_id = null;
+
+    public string $item_name = '';
+
+    /** Sisendid, mis salvestatakse detaili juurde ja taastatakse „Arvuta uuesti“ korral */
+    private const INPUTS = [
+        'printer_id', 'lines', 'plates', 'print_hours', 'print_minutes', 'setup_minutes', 'post_minutes',
+        'modeling_hours', 'extras', 'packaging', 'shipping', 'quantity', 'margin', 'custom_price', 'import',
+    ];
+
     public function mount(): void
     {
         $this->setup_minutes = $this->number((float) $this->setting->setup_minutes);
         $this->printer_id = $this->printers->first()?->id;
         $this->lines = [$this->emptyLine()];
+
+        if ($this->item_id) {
+            $item = OrderItem::find($this->item_id);
+
+            if ($item === null) {
+                $this->item_id = null;
+            } else {
+                $this->order_id = $item->order_id;
+                $this->item_name = $item->name;
+                $this->restoreInputs($item->calculation['inputs'] ?? []);
+            }
+        }
+
+        if ($this->order_id && ! Order::whereKey($this->order_id)->exists()) {
+            $this->order_id = null;
+        }
+    }
+
+    #[Computed]
+    public function openOrders()
+    {
+        return Order::query()
+            ->with('customer')
+            ->where(fn ($q) => $q->open()->orWhere('id', $this->order_id))
+            ->orderByDesc('received_at')
+            ->orderByDesc('id')
+            ->limit(100)
+            ->get();
+    }
+
+    /**
+     * Salvestab arvutuse tellimuse detailiks koos sisendite ja tolle hetke hindadega.
+     */
+    public function saveToOrder(): void
+    {
+        $this->validate([
+            'order_id' => ['required', 'integer', 'exists:orders,id'],
+            'item_name' => ['required', 'string', 'max:200'],
+        ], attributes: ['order_id' => 'tellimus', 'item_name' => 'detaili nimetus']);
+
+        $r = $this->result;
+        $materials = $this->materials->keyBy('id');
+        $order = Order::findOrFail($this->order_id);
+
+        $inputs = [];
+        foreach (self::INPUTS as $field) {
+            $inputs[$field] = $this->{$field};
+        }
+
+        $data = [
+            'name' => $this->item_name,
+            'quantity' => $r['quantity'],
+            'printer_id' => $this->printer?->id,
+            'materials' => collect($this->lines)
+                ->map(fn ($line) => $materials->get($line['material_id'])?->name)
+                ->filter()->unique()->join(', ') ?: null,
+            'cost' => round($r['total_cost'], 2),
+            'total_price' => round($r['final_price'], 2),
+            'print_minutes' => (int) round($r['print_hours'] * 60),
+            'plates' => (int) $this->toFloat($this->plates),
+            'grams' => round($r['grams'], 2),
+            'calculation' => [
+                'version' => 1,
+                'inputs' => $inputs,
+                'rates' => [
+                    'labor_rate' => (float) $this->setting->labor_rate,
+                    'modeling_rate' => (float) ($this->setting->modeling_rate ?? 0),
+                    'waste_factor' => (float) $this->setting->waste_factor,
+                    'printer_rate' => $r['printer_rate'],
+                    'materials' => collect($this->lines)
+                        ->mapWithKeys(fn ($line) => [(string) $line['material_id'] => $materials->get($line['material_id'])?->price_per_kg])
+                        ->all(),
+                ],
+                'result' => collect($r)->except(['warnings'])->all(),
+            ],
+        ];
+
+        $item = $this->item_id ? $order->items()->whereKey($this->item_id)->first() : null;
+
+        if ($item) {
+            $item->update($data);
+        } else {
+            $order->items()->create([...$data, 'sort' => (int) $order->items()->max('sort') + 1]);
+        }
+
+        session()->flash('status', $item ? 'Detail uuendatud.' : 'Detail lisatud.');
+        $this->redirectRoute('orders.show', $order, navigate: true);
     }
 
     #[Computed]
@@ -100,6 +206,36 @@ new #[Title('Kalkulaator')] class extends Component {
                 'objects' => $plate['objects'],
             ], $slice->plates),
         ];
+
+        if ($this->item_name === '') {
+            $this->item_name = mb_substr(preg_replace('/\.3mf$/i', '', $this->import['file']), 0, 200);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $inputs
+     */
+    private function restoreInputs(array $inputs): void
+    {
+        foreach (self::INPUTS as $field) {
+            if (! array_key_exists($field, $inputs)) {
+                continue;
+            }
+
+            $value = $inputs[$field];
+            $this->{$field} = match ($field) {
+                'printer_id' => $value === null ? null : (int) $value,
+                'margin' => in_array((int) $value, PriceCalculator::MARGINS, true) ? (int) $value : 50,
+                'lines' => is_array($value) && $value ? array_values(array_map(fn ($line) => [
+                    'material_id' => isset($line['material_id']) ? (int) $line['material_id'] : null,
+                    'grams' => (string) ($line['grams'] ?? '0'),
+                    'label' => (string) ($line['label'] ?? ''),
+                    'color' => (string) ($line['color'] ?? ''),
+                ], $value)) : [$this->emptyLine()],
+                'import' => is_array($value) ? $value : null,
+                default => (string) $value,
+            };
+        }
     }
 
     public function clearImport(): void
@@ -514,6 +650,31 @@ new #[Title('Kalkulaator')] class extends Component {
                     @endforeach
                 </ul>
             @endif
+
+            <div class="space-y-3 border-t border-pc-rule/70 px-5 py-4">
+                <h3 class="font-heading text-sm font-semibold text-black">{{ $item_id ? 'Uuenda tellimuse detaili' : 'Salvesta tellimusele' }}</h3>
+                @if ($this->openOrders->isEmpty())
+                    <p class="text-sm text-pc-muted">
+                        Avatud tellimusi pole.
+                        <a href="{{ route('orders.index') }}" wire:navigate class="underline underline-offset-4 hover:text-black">Loo tellimus</a>, siis saad hinna sinna salvestada.
+                    </p>
+                @else
+                    <flux:select wire:model.live="order_id" placeholder="Vali tellimus" aria-label="Tellimus" :disabled="(bool) $item_id">
+                        @foreach ($this->openOrders as $o)
+                            <flux:select.option :value="$o->id">{{ $o->number }}, {{ $o->customer->name }}: {{ \Illuminate\Support\Str::limit($o->title, 40) }}</flux:select.option>
+                        @endforeach
+                    </flux:select>
+                    @error('order_id') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
+                    <flux:input wire:model="item_name" placeholder="Detaili nimetus pakkumisel" aria-label="Detaili nimetus" />
+                    @error('item_name') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
+                    <div class="flex items-center gap-3">
+                        <flux:button variant="primary" wire:click="saveToOrder">{{ $item_id ? 'Uuenda detaili' : 'Lisa tellimusele' }}</flux:button>
+                        @if ($order_id)
+                            <a href="{{ route('orders.show', $order_id) }}" wire:navigate class="text-sm text-pc-muted underline underline-offset-4 hover:text-black">Ava tellimus</a>
+                        @endif
+                    </div>
+                @endif
+            </div>
 
             <div class="border-t border-pc-rule/70 px-5 py-3" x-data="{ copied: false }">
                 <button

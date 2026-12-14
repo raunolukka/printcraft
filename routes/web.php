@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\QuotePdfController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard')->name('home');
@@ -7,6 +8,10 @@ Route::redirect('/', '/dashboard')->name('home');
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::view('dashboard', 'dashboard')->name('dashboard');
 
+    Route::livewire('tellimused', 'pages::orders.index')->name('orders.index');
+    Route::livewire('tellimused/{order}', 'pages::orders.show')->name('orders.show');
+    Route::get('pakkumised/{quote}/pdf', QuotePdfController::class)->name('quotes.pdf');
+    Route::livewire('kliendid', 'pages::customers.index')->name('customers.index');
     Route::livewire('kalkulaator', 'pages::calculator.index')->name('calculator.index');
     Route::livewire('printerid', 'pages::printers.index')->name('printers.index');
     Route::livewire('materjalid', 'pages::materials.index')->name('materials.index');
