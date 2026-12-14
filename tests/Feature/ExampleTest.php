@@ -9,10 +9,13 @@ class ExampleTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_returns_a_successful_response(): void
+    public function test_home_redirects_to_dashboard(): void
     {
-        $response = $this->get(route('home'));
+        $this->get(route('home'))->assertRedirect('/dashboard');
+    }
 
-        $response->assertOk();
+    public function test_registration_is_disabled(): void
+    {
+        $this->get('/register')->assertNotFound();
     }
 }

@@ -9,14 +9,15 @@ export default defineConfig({
             input: [
                 'resources/css/app.css',
                 'resources/js/app.js',
-                /* @chisel-passkeys */
                 'resources/js/passkeys.js',
-                /* @end-chisel-passkeys */
             ],
             refresh: true,
             fonts: [
-                bunny('Instrument Sans', {
-                    weights: [400, 500, 600],
+                bunny('Roboto', {
+                    weights: [400, 500, 700],
+                }),
+                bunny('Montserrat', {
+                    weights: [500, 600, 700],
                 }),
             ],
         }),
