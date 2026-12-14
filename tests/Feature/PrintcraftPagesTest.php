@@ -27,7 +27,7 @@ class PrintcraftPagesTest extends TestCase
         $this->seed(PrintcraftSeeder::class);
         $this->actingAs(User::factory()->create());
 
-        $this->get(route('dashboard'))->assertOk()->assertSee('Vajab tähelepanu');
+        $this->get(route('dashboard'))->assertOk()->assertSee('Hinnastus');
         $this->get(route('printers.index'))->assertOk()->assertSee('Bambu Lab H2D');
         $this->get(route('materials.index'))->assertOk()->assertSee('PETG');
         $this->get(route('parameters.edit'))->assertOk()->assertSee('Hinnaparameetrid');

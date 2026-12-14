@@ -1,0 +1,531 @@
+<?php
+
+use App\Models\Material;
+use App\Models\PricingSetting;
+use App\Models\Printer;
+use App\Support\Format;
+use App\Support\Pricing\PriceCalculator;
+use App\Support\ThreeMf\SliceInfo;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Title;
+use Livewire\Component;
+
+new #[Title('Kalkulaator')] class extends Component {
+    public ?int $printer_id = null;
+
+    /** @var list<array{material_id: int|null, grams: string, label: string, color: string}> */
+    public array $lines = [];
+
+    public string $plates = '1';
+    public string $print_hours = '0';
+    public string $print_minutes = '0';
+    public string $setup_minutes = '5';
+    public string $post_minutes = '0';
+    public string $modeling_hours = '0';
+    public string $extras = '0';
+    public string $packaging = '0';
+    public string $shipping = '0';
+    public string $quantity = '1';
+    public int $margin = 50;
+    public string $custom_price = '';
+
+    /** @var array{file: string, printer_model: string|null, plates: list<array{index: int, seconds: int, grams: float, objects: int}>}|null */
+    public ?array $import = null;
+
+    public function mount(): void
+    {
+        $this->setup_minutes = $this->number((float) $this->setting->setup_minutes);
+        $this->printer_id = $this->printers->first()?->id;
+        $this->lines = [$this->emptyLine()];
+    }
+
+    #[Computed]
+    public function setting(): PricingSetting
+    {
+        return PricingSetting::current();
+    }
+
+    #[Computed]
+    public function printers()
+    {
+        return Printer::active()->orderBy('name')->get();
+    }
+
+    #[Computed]
+    public function materials()
+    {
+        return Material::active()->orderBy('name')->get();
+    }
+
+    /**
+     * Brauser loeb 3MF-ist viilutamise andmed ja saadab need siia (vt resources/js/threemf.js).
+     */
+    public function importSlice(string $sliceInfo, ?string $printerModel, string $fileName): void
+    {
+        $this->resetErrorBag('import');
+
+        try {
+            $slice = SliceInfo::parse($sliceInfo);
+        } catch (\InvalidArgumentException $e) {
+            $this->addError('import', $e->getMessage());
+
+            return;
+        }
+
+        $seconds = $slice->totalSeconds();
+        $this->plates = (string) $slice->plateCount();
+        $this->print_hours = (string) intdiv($seconds, 3600);
+        $this->print_minutes = (string) (int) round(($seconds % 3600) / 60);
+        $this->quantity = (string) max(1, $slice->totalObjects());
+
+        $this->lines = array_map(fn (array $filament) => [
+            'material_id' => $this->matchMaterial($filament['type']),
+            'grams' => $this->number($filament['grams']),
+            'label' => $filament['type'],
+            'color' => preg_match('/^#[0-9a-f]{6}([0-9a-f]{2})?$/i', $filament['color']) ? substr($filament['color'], 0, 7) : '',
+        ], $slice->filamentTotals()) ?: [$this->emptyLine()];
+
+        $printerModel = $printerModel !== null ? mb_substr(trim($printerModel), 0, 100) : null;
+        if ($printerModel && ($printer = $this->matchPrinter($printerModel))) {
+            $this->printer_id = $printer->id;
+        }
+
+        $this->import = [
+            'file' => mb_substr(basename($fileName), 0, 150),
+            'printer_model' => $printerModel,
+            'plates' => array_map(fn (array $plate) => [
+                'index' => $plate['index'],
+                'seconds' => $plate['seconds'],
+                'grams' => $plate['grams'],
+                'objects' => $plate['objects'],
+            ], $slice->plates),
+        ];
+    }
+
+    public function clearImport(): void
+    {
+        $this->import = null;
+        $this->resetErrorBag('import');
+    }
+
+    public function addLine(): void
+    {
+        $this->lines[] = $this->emptyLine();
+    }
+
+    public function removeLine(int $index): void
+    {
+        unset($this->lines[$index]);
+        $this->lines = array_values($this->lines) ?: [$this->emptyLine()];
+    }
+
+    public function selectMargin(int $margin): void
+    {
+        if (in_array($margin, PriceCalculator::MARGINS, true)) {
+            $this->margin = $margin;
+            $this->custom_price = '';
+        }
+    }
+
+    #[Computed]
+    public function printer(): ?Printer
+    {
+        return $this->printers->firstWhere('id', $this->printer_id);
+    }
+
+    #[Computed]
+    public function result(): array
+    {
+        $setting = $this->setting;
+        $materials = $this->materials->keyBy('id');
+        $printerRate = $this->printer?->hourlyRate($setting);
+
+        $filaments = [];
+        foreach ($this->lines as $line) {
+            $material = $materials->get($line['material_id']);
+            $filaments[] = [
+                'grams' => $this->toFloat($line['grams']),
+                'price_per_kg' => (float) ($material?->price_per_kg ?? 0),
+            ];
+        }
+
+        $result = PriceCalculator::calculate(
+            filaments: $filaments,
+            printHours: $this->toFloat($this->print_hours) + $this->toFloat($this->print_minutes) / 60,
+            printerRate: (float) ($printerRate ?? 0),
+            plates: (int) $this->toFloat($this->plates),
+            setupMinutesPerPlate: $this->toFloat($this->setup_minutes),
+            postMinutes: $this->toFloat($this->post_minutes),
+            laborRate: (float) $setting->labor_rate,
+            modelingHours: $this->toFloat($this->modeling_hours),
+            modelingRate: (float) ($setting->modeling_rate ?? 0),
+            wasteFactor: (float) $setting->waste_factor,
+            extras: $this->toFloat($this->extras),
+            packaging: $this->toFloat($this->packaging),
+            shipping: $this->toFloat($this->shipping),
+            quantity: (int) $this->toFloat($this->quantity),
+        );
+
+        $custom = $this->toFloat($this->custom_price);
+        $result['final_price'] = $custom > 0 ? $custom : $result['prices'][$this->margin]['price'];
+        $result['final_margin'] = PriceCalculator::marginForPrice($result['total_cost'], $result['final_price']);
+        $result['quantity'] = max(1, (int) $this->toFloat($this->quantity));
+        $result['printer_rate'] = $printerRate;
+        $result['print_hours'] = $this->toFloat($this->print_hours) + $this->toFloat($this->print_minutes) / 60;
+        $result['warnings'] = $this->warnings($printerRate, $materials);
+
+        return $result;
+    }
+
+    #[Computed]
+    public function summary(): string
+    {
+        $r = $this->result;
+        $materials = $this->materials->keyBy('id');
+        $names = collect($this->lines)
+            ->map(fn ($line) => $materials->get($line['material_id'])?->name)
+            ->filter()->unique()->join(', ');
+
+        $lines = [
+            '3D-printimine'.($names ? ", {$names}" : ''),
+            'Kogus: '.$r['quantity'].' tk',
+            'Hind: '.Format::eur($r['final_price']).' (km-ta)',
+        ];
+        if ($r['quantity'] > 1) {
+            $lines[] = 'Tükihind: '.Format::eur($r['final_price'] / $r['quantity']).' (km-ta)';
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function warnings(?float $printerRate, $materials): array
+    {
+        $warnings = [];
+
+        if ($this->printer === null) {
+            $warnings[] = 'Vali printer.';
+        } elseif ($printerRate === null) {
+            $warnings[] = "{$this->printer->name}: ostuhind puudub, masina kulu on arvestamata.";
+        }
+
+        foreach ($this->lines as $line) {
+            $material = $materials->get($line['material_id']);
+            if ($material === null) {
+                if ($this->toFloat($line['grams']) > 0) {
+                    $warnings[] = 'Vali materjal'.($line['label'] ? " ({$line['label']})" : '').'.';
+                }
+            } elseif ($material->price_per_kg === null) {
+                $warnings[] = "{$material->name}: kilohind puudub.";
+            } elseif ($material->out_of_stock) {
+                $warnings[] = "{$material->name} on laost otsas.";
+            }
+        }
+
+        $model = $this->import['printer_model'] ?? null;
+        if ($model && $this->printer && ! $this->printerMatches($this->printer, $model)) {
+            $warnings[] = "Fail on viilutatud printerile {$model}, valitud on {$this->printer->name}.";
+        }
+
+        if ($this->setting->modeling_rate === null && $this->toFloat($this->modeling_hours) > 0) {
+            $warnings[] = 'Modelleerimise tunnihind on hinnaparameetrites määramata.';
+        }
+
+        return array_values(array_unique($warnings));
+    }
+
+    private function matchMaterial(string $type): ?int
+    {
+        $type = mb_strtolower(trim($type));
+
+        return $this->materials->first(fn (Material $m) => mb_strtolower($m->name) === $type)?->id;
+    }
+
+    private function matchPrinter(string $model): ?Printer
+    {
+        return $this->printers->first(fn (Printer $p) => $this->printerMatches($p, $model));
+    }
+
+    private function printerMatches(Printer $printer, string $model): bool
+    {
+        $model = mb_strtolower(trim($model));
+        $short = mb_strtolower((string) $printer->model);
+
+        return str_contains(mb_strtolower($printer->name), $model)
+            || ($short !== '' && str_ends_with($model, ' '.$short));
+    }
+
+    /**
+     * @return array{material_id: int|null, grams: string, label: string, color: string}
+     */
+    private function emptyLine(): array
+    {
+        return [
+            'material_id' => $this->materials->firstWhere('name', 'PLA')?->id ?? $this->materials->first()?->id,
+            'grams' => '0',
+            'label' => '',
+            'color' => '',
+        ];
+    }
+
+    private function toFloat(mixed $value): float
+    {
+        $value = str_replace([' ', ','], ['', '.'], trim((string) $value));
+
+        return is_numeric($value) ? max(0.0, (float) $value) : 0.0;
+    }
+
+    private function number(float $value): string
+    {
+        return rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
+    }
+}; ?>
+
+@php
+    $r = $this->result;
+    $fmt = fn ($v, $d = 2) => \App\Support\Format::number($v, $d);
+    $eur = fn ($v) => \App\Support\Format::eur($v);
+    $duration = function (int $seconds) {
+        $h = intdiv($seconds, 3600);
+        $m = (int) round(($seconds % 3600) / 60);
+
+        return $h > 0 ? "{$h} h {$m} min" : "{$m} min";
+    };
+@endphp
+
+<section class="w-full">
+    <h1 class="mb-6 font-heading text-2xl font-bold tracking-tight text-black">Kalkulaator</h1>
+
+    <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,0.75fr)]">
+        {{-- Sisendid --}}
+        <div class="pc-sheet divide-y divide-pc-rule/70">
+            {{-- Bambu Studio fail --}}
+            <div class="p-5" x-data="threeMfImport">
+                <h2 class="font-heading text-base font-semibold text-black">Bambu Studio fail</h2>
+
+                @if ($import)
+                    <div class="mt-3 flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                        <span class="font-medium text-black">{{ $import['file'] }}</span>
+                        <span class="text-pc-muted">
+                            {{ $import['printer_model'] ?? 'printer teadmata' }}
+                            <button type="button" wire:click="clearImport" class="ms-3 text-pc-muted underline underline-offset-4 hover:text-black">Eemalda</button>
+                        </span>
+                    </div>
+                    <table class="mt-3 w-full text-sm tabular-nums">
+                        <thead>
+                            <tr class="border-b border-pc-rule text-left text-xs text-pc-muted">
+                                <th class="py-1.5 pe-3 font-medium">Plaat</th>
+                                <th class="py-1.5 pe-3 font-medium">Aeg</th>
+                                <th class="py-1.5 pe-3 text-right font-medium">Filament, g</th>
+                                <th class="py-1.5 text-right font-medium">Detaile</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-pc-rule/50">
+                            @foreach ($import['plates'] as $plate)
+                                <tr>
+                                    <td class="py-1.5 pe-3">{{ $plate['index'] }}</td>
+                                    <td class="py-1.5 pe-3">{{ $duration($plate['seconds']) }}</td>
+                                    <td class="py-1.5 pe-3 text-right">{{ $fmt($plate['grams']) }}</td>
+                                    <td class="py-1.5 text-right">{{ $plate['objects'] }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                @endif
+
+                <label
+                    class="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-6 text-center text-sm transition-colors"
+                    :class="dragging ? 'border-pc-700 bg-pc-canvas' : 'border-pc-rule hover:border-zinc-400'"
+                    x-on:dragover.prevent="dragging = true"
+                    x-on:dragleave.prevent="dragging = false"
+                    x-on:drop.prevent="drop($event)"
+                >
+                    <input type="file" accept=".3mf" class="sr-only" x-on:change="load($event.target.files[0]); $event.target.value = ''">
+                    <span x-show="! busy" class="text-zinc-700">
+                        {{ $import ? 'Vali teine fail' : 'Lohista siia viilutatud .3mf fail või klõpsa, et fail valida' }}
+                    </span>
+                    <span x-show="busy" x-cloak class="text-zinc-700">Loen faili…</span>
+                    @unless ($import)
+                        <span class="mt-1 text-xs text-pc-muted">Bambu Studios: „Slice all“, siis salvesta projekt. Fail jääb sinu arvutisse, loetakse ainult aeg ja kaal.</span>
+                    @endunless
+                </label>
+                <p x-show="error" x-text="error" x-cloak class="mt-2 text-sm text-red-700"></p>
+                @error('import') <p class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
+            </div>
+
+            {{-- Printer ja filament --}}
+            <div class="space-y-4 p-5">
+                <h2 class="font-heading text-base font-semibold text-black">Printer ja filament</h2>
+
+                <flux:select wire:model.live="printer_id" label="Printer">
+                    @foreach ($this->printers as $printer)
+                        @php($rate = $printer->hourlyRate($this->setting))
+                        <flux:select.option :value="$printer->id">
+                            {{ $printer->name }} — {{ $rate === null ? 'ostuhind puudub' : $fmt($rate).' €/h' }}
+                        </flux:select.option>
+                    @endforeach
+                </flux:select>
+
+                <div class="space-y-2">
+                    <flux:label>Filament</flux:label>
+                    @foreach ($lines as $i => $line)
+                        <div class="grid grid-cols-[minmax(0,1fr)_8rem_auto] items-end gap-2" wire:key="line-{{ $i }}">
+                            <flux:select wire:model.live="lines.{{ $i }}.material_id" placeholder="Vali materjal">
+                                @foreach ($this->materials as $material)
+                                    <flux:select.option :value="$material->id">
+                                        {{ $material->name }} — {{ $material->price_per_kg === null ? 'hind puudub' : $fmt($material->price_per_kg).' €/kg' }}{{ $material->out_of_stock ? ', otsas' : '' }}
+                                    </flux:select.option>
+                                @endforeach
+                            </flux:select>
+                            <flux:input wire:model.live.debounce.400ms="lines.{{ $i }}.grams" type="number" step="0.01" min="0" placeholder="g" aria-label="Grammid" />
+                            <flux:button variant="ghost" icon="x-mark" wire:click="removeLine({{ $i }})" aria-label="Eemalda rida" />
+                        </div>
+                        @if ($line['label'])
+                            <p class="-mt-1 flex items-center gap-1.5 text-xs text-pc-muted">
+                                Failis: {{ $line['label'] }}
+                                @if ($line['color'] ?? '')
+                                    <span class="inline-block size-3 rounded-full ring-1 ring-black/15" style="background-color: {{ $line['color'] }}" title="{{ $line['color'] }}"></span>
+                                @endif
+                            </p>
+                        @endif
+                    @endforeach
+                    <button type="button" wire:click="addLine" class="text-sm text-pc-muted underline underline-offset-4 hover:text-black">Lisa filament</button>
+                </div>
+            </div>
+
+            {{-- Aeg --}}
+            <div class="space-y-4 p-5">
+                <h2 class="font-heading text-base font-semibold text-black">Aeg</h2>
+                <div class="grid gap-4 sm:grid-cols-3">
+                    <flux:input wire:model.live.debounce.400ms="plates" label="Plaate" type="number" step="1" min="0" />
+                    <flux:input wire:model.live.debounce.400ms="print_hours" label="Printimine, h" type="number" step="1" min="0" />
+                    <flux:input wire:model.live.debounce.400ms="print_minutes" label="ja min" type="number" step="1" min="0" />
+                </div>
+                <div class="grid gap-4 sm:grid-cols-3">
+                    <flux:input wire:model.live.debounce.400ms="setup_minutes" label="Seadistus plaadi kohta, min" type="number" step="0.5" min="0" />
+                    <flux:input wire:model.live.debounce.400ms="post_minutes" label="Järeltöötlus kokku, min" type="number" step="1" min="0" />
+                    <flux:input wire:model.live.debounce.400ms="modeling_hours" label="Modelleerimine, h" type="number" step="0.25" min="0" />
+                </div>
+            </div>
+
+            {{-- Lisakulud ja kogus --}}
+            <div class="space-y-4 p-5">
+                <h2 class="font-heading text-base font-semibold text-black">Lisakulud ja kogus</h2>
+                <div class="grid gap-4 sm:grid-cols-4">
+                    <flux:input wire:model.live.debounce.400ms="extras" label="Ostetud detailid, €" type="number" step="0.01" min="0" />
+                    <flux:input wire:model.live.debounce.400ms="packaging" label="Pakend, €" type="number" step="0.01" min="0" />
+                    <flux:input wire:model.live.debounce.400ms="shipping" label="Saatmine, €" type="number" step="0.01" min="0" />
+                    <flux:input wire:model.live.debounce.400ms="quantity" label="Kogus, tk" type="number" step="1" min="1" />
+                </div>
+            </div>
+        </div>
+
+        {{-- Tulemus --}}
+        <aside class="pc-sheet lg:sticky lg:top-6">
+            <div class="border-b border-pc-rule/70 p-5">
+                <p class="text-sm text-pc-muted">Hind ilma käibemaksuta</p>
+                <p class="mt-1 font-heading text-4xl font-bold tracking-tight text-black tabular-nums" data-test="final-price">{{ $eur($r['final_price']) }}</p>
+                <p class="mt-1 text-sm text-zinc-700 tabular-nums">
+                    @if ($r['quantity'] > 1)
+                        {{ $r['quantity'] }} tk, tükk {{ $eur($r['final_price'] / $r['quantity']) }}.
+                    @endif
+                    Marginaal {{ $r['final_margin'] === null ? '–' : $fmt($r['final_margin'], 0).' %' }}.
+                </p>
+            </div>
+
+            <table class="w-full text-sm tabular-nums">
+                <thead>
+                    <tr class="border-b border-pc-rule text-left text-xs text-pc-muted">
+                        <th class="px-5 py-2 font-medium">Marginaal</th>
+                        <th class="px-5 py-2 text-right font-medium">Hind</th>
+                        <th class="px-5 py-2 text-right font-medium">Tükk</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach ($r['prices'] as $row)
+                        @php($active = $custom_price === '' && $margin === $row['margin'])
+                        <tr
+                            wire:click="selectMargin({{ $row['margin'] }})"
+                            @class([
+                                'cursor-pointer border-b border-pc-rule/50',
+                                'bg-pc-canvas font-semibold text-black' => $active,
+                                'text-zinc-700 hover:bg-pc-canvas/60' => ! $active,
+                            ])
+                        >
+                            <td class="px-5 py-2">
+                                <span @class(['me-2 inline-block size-2 rounded-full', 'bg-pc-700' => $active, 'bg-transparent' => ! $active])></span>{{ $row['margin'] }} %
+                            </td>
+                            <td class="px-5 py-2 text-right">{{ $eur($row['price']) }}</td>
+                            <td class="px-5 py-2 text-right">{{ $eur($row['unit_price']) }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+
+            <div class="border-b border-pc-rule/70 px-5 py-3">
+                <flux:input wire:model.live.debounce.500ms="custom_price" label="Oma hind kokku, €" type="number" step="0.01" min="0" placeholder="näiteks ümardatud hind" />
+            </div>
+
+            <table class="w-full text-sm tabular-nums">
+                <tbody class="divide-y divide-pc-rule/50">
+                    <tr>
+                        <td class="px-5 py-2 text-zinc-600">Materjal <span class="text-pc-muted">({{ $fmt($r['grams'], 0) }} g × {{ $fmt($this->setting->waste_factor) }})</span></td>
+                        <td class="px-5 py-2 text-right text-black">{{ $eur($r['material']) }}</td>
+                    </tr>
+                    <tr>
+                        <td class="px-5 py-2 text-zinc-600">Printer <span class="text-pc-muted">({{ $fmt($r['print_hours'], 1) }} h × {{ $r['printer_rate'] === null ? '–' : $fmt($r['printer_rate']) }} €/h)</span></td>
+                        <td class="px-5 py-2 text-right text-black">{{ $eur($r['machine']) }}</td>
+                    </tr>
+                    <tr>
+                        <td class="px-5 py-2 text-zinc-600">Töö <span class="text-pc-muted">({{ $fmt($r['labor_minutes'], 0) }} min)</span></td>
+                        <td class="px-5 py-2 text-right text-black">{{ $eur($r['labor']) }}</td>
+                    </tr>
+                    @if ($r['modeling'] > 0)
+                        <tr>
+                            <td class="px-5 py-2 text-zinc-600">Modelleerimine</td>
+                            <td class="px-5 py-2 text-right text-black">{{ $eur($r['modeling']) }}</td>
+                        </tr>
+                    @endif
+                    @if ($r['extras'] > 0)
+                        <tr>
+                            <td class="px-5 py-2 text-zinc-600">Ostetud detailid</td>
+                            <td class="px-5 py-2 text-right text-black">{{ $eur($r['extras']) }}</td>
+                        </tr>
+                    @endif
+                    @if ($r['shipping'] > 0)
+                        <tr>
+                            <td class="px-5 py-2 text-zinc-600">Pakend ja saatmine</td>
+                            <td class="px-5 py-2 text-right text-black">{{ $eur($r['shipping']) }}</td>
+                        </tr>
+                    @endif
+                    <tr class="font-semibold">
+                        <td class="px-5 py-2 text-black">Kulu kokku</td>
+                        <td class="px-5 py-2 text-right text-black">{{ $eur($r['total_cost']) }}</td>
+                    </tr>
+                </tbody>
+            </table>
+
+            @if ($r['warnings'])
+                <ul class="space-y-1 border-t border-pc-rule/70 px-5 py-3 text-sm text-amber-800">
+                    @foreach ($r['warnings'] as $warning)
+                        <li>{{ $warning }}</li>
+                    @endforeach
+                </ul>
+            @endif
+
+            <div class="border-t border-pc-rule/70 px-5 py-3" x-data="{ copied: false }">
+                <button
+                    type="button"
+                    class="text-sm text-pc-muted underline underline-offset-4 hover:text-black"
+                    data-summary="{{ $this->summary }}"
+                    x-on:click="navigator.clipboard.writeText($el.dataset.summary).then(() => { copied = true; setTimeout(() => copied = false, 2000) })"
+                >
+                    <span x-show="! copied">Kopeeri hind kliendile saatmiseks</span>
+                    <span x-show="copied" x-cloak>Kopeeritud</span>
+                </button>
+            </div>
+        </aside>
+    </div>
+</section>
