@@ -1,0 +1,71 @@
+INVOICE
+Bambu Lab EU
+Bambulab GmbH
+Hanauer Landstraße 291,
+60314 Frankfurt am Main
+VAT: DE360354704
+eu.store.bambulab.com
+Invoice Number: BBLEU2619GO40PX30
+Order Number: EN801790464129847296
+Invoice Date: 2026-11-30
+Delivery Date: 2026-11-30
+Payment Date: 2026-11-25
+Items Qty Price Product discount Tax Tax amount Items SubTotal
+Tungsten Carbide Printing
+Upgrade Kit
+SKU: FAH043 4 €75.62 €90.74 EE VAT(0%) €0.00 €211.74
+Variant: H2D/H2S/H2C (Left
+Hotend) / High Flow / 0.4mm
+Tungsten Carbide Printing
+Upgrade Kit
+SKU: FAH040 2 €50.41 €30.24 EE VAT(0%) €0.00 €70.58
+Variant: H2D/H2S/H2C (Left
+Hotend) / Standard Flow / 0.4mm
+Bambu Lab P3C
+SKU: PF006-P-EU+SA018-
+FAH087+FAH089+U06-G01-
+2.85-1000-SPL 1 €1091.60 EE VAT(0%) €0.00 €1091.60
+Variant: P3C Multi-Material
+Combo (with 2.85mm TPU
+PrintTool)
+Cutting Material – Starter
+Pack (For P3C)
+1 €44.82 €8.96 EE VAT(0%) €0.00 €35.86
+SKU: B-ZEA027
+Variant: Cutting Material –
+Items Qty Price Product discount Tax Tax amount Items SubTotal
+Starter Pack (For P3C)
+Multi-Size Hotends Kit -
+Bambu Lab H3C/P3C
+1 €151.22 €24.20 EE VAT(0%) €0.00 €127.02
+SKU: FAH074*5
+Variant: P3C / 0.4mm *5
+Bambu Cool Plate SuperTack
+Series
+SKU: FAP054 1 €29.40 €3.22 EE VAT(0%) €0.00 €26.18
+Variant: P3C / Cool Plate
+SuperTack Pro
+TPU 75A (2.85mm)
+SKU: U06-R00-2.85-1000-SPL
+1 €43.69 €19.66 EE VAT(0%) €0.00 €24.03
+Variant: Red (56200) / Filament
+with spool / 1 kg
+TPU 75A (2.85mm)
+SKU: U06-A00-2.85-1000-SPL
+Variant: Mandarin Orange 1 €43.69 €19.66 EE VAT(0%) €0.00 €24.03
+(56300) / Filament with spool / 1
+kg
+Tungsten Carbide Printing
+Upgrade Kit
+SKU: FAH043 1 €75.62 €22.69 EE VAT(0%) €0.00 €52.93
+Variant: X2D/P2S / High Flow /
+0.4mm
+Remark: It is tax-free intra-Community delivery acc.
+Items Subtotal €1663.97
+§4 No. 1b) VATA.
+Shipping €28.23
+Grand total €1692.17
+Total exclude tax €1692.17
+Tax EE VAT(0%) €0.00
+Net payment €1692.17
+Thank you for your purchase!

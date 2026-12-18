@@ -21,6 +21,9 @@ use RuntimeException;
  * @property string|null $color_name
  * @property string|null $color_hex
  * @property string|null $ean
+ * @property string|null $supplier_sku
+ * @property \Carbon\CarbonImmutable|null $price_date
+ * @property string|null $price_source
  * @property string|null $description
  * @property string|null $slicer_filament
  * @property string|null $price_per_kg
@@ -28,10 +31,11 @@ use RuntimeException;
  * @property int $stock_rolls
  * @property bool $out_of_stock
  * @property bool $is_active
+ * @property bool $is_draft
  */
 #[Fillable([
-    'name', 'brand', 'line', 'type', 'color_name', 'color_hex', 'ean', 'description', 'slicer_filament',
-    'price_per_kg', 'roll_grams', 'stock_rolls', 'out_of_stock', 'is_active',
+    'name', 'brand', 'line', 'type', 'color_name', 'color_hex', 'ean', 'supplier_sku', 'description', 'slicer_filament',
+    'price_per_kg', 'price_date', 'price_source', 'roll_grams', 'stock_rolls', 'out_of_stock', 'is_active', 'is_draft',
 ])]
 class Material extends Model
 {
@@ -64,10 +68,12 @@ class Material extends Model
     {
         return [
             'price_per_kg' => 'decimal:2',
+            'price_date' => 'date',
             'roll_grams' => 'integer',
             'stock_rolls' => 'integer',
             'out_of_stock' => 'boolean',
             'is_active' => 'boolean',
+            'is_draft' => 'boolean',
         ];
     }
 
@@ -76,7 +82,7 @@ class Material extends Model
      */
     public function scopeActive(Builder $query): void
     {
-        $query->where('is_active', true);
+        $query->where('is_active', true)->where('is_draft', false);
     }
 
     /** @return HasMany<StockMovement, $this> */

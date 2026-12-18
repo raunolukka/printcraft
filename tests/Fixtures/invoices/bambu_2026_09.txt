@@ -1,0 +1,79 @@
+INVOICE
+Bambu Lab EU
+Bambulab GmbH
+Hanauer Landstraße 291,
+60314 Frankfurt am Main
+VAT: DE360354704
+eu.store.bambulab.com
+Invoice Number: BBLEU2662TT02Q220
+Order Number: EN781433165456605185
+Invoice Date: 2026-09-30
+Delivery Date: 2026-09-30
+Payment Date: 2026-09-29
+#STRIPE
+Items Qty Price Product discount Tax Tax amount Items SubTotal
+PETG Matte
+SKU: G03-K00-1.75-1000-
+SPLFREE 10 €13.44 €53.74 EE VAT(0%) €0.00 €80.61
+Variant: Black(35101) / Refill /
+1kg
+PETG Matte
+SKU: G03-W00-1.75-1000-
+SPLFREE 5 €13.44 €26.87 EE VAT(0%) €0.00 €40.31
+Variant: White(35100) / Refill /
+1kg
+PETG Matte
+SKU: G03-D00-1.75-1000-
+SPLFREE 5 €13.44 €26.87 EE VAT(0%) €0.00 €40.31
+Variant: Gray(35102) / Refill /
+1kg
+PETG Matte
+SKU: G03-P00-1.75-1000-
+SPLFREE 2 €13.44 €10.75 EE VAT(0%) €0.00 €16.12
+Variant: Pink(35700) / Refill /
+1kg
+Items Qty Price Product discount Tax Tax amount Items SubTotal
+PETG Matte
+SKU: G03-P02-1.75-1000-
+SPLFREE 2 €13.44 €10.75 EE VAT(0%) €0.00 €16.12
+Variant: Violet(35702) / Refill /
+1kg
+PETG Matte
+SKU: G03-G01-1.75-1000-
+SPLFREE 2 €13.44 €10.75 EE VAT(0%) €0.00 €16.12
+Variant: Avocado Green(35501) /
+Refill / 1kg
+PETG Matte
+SKU: G03-G00-1.75-1000-
+SPLFREE 2 €13.44 €10.75 EE VAT(0%) €0.00 €16.12
+Variant: Lime(35500) / Refill /
+1kg
+PETG Basic
+SKU: G00-A00-1.75-1000-
+SPLFREE 4 €13.44 €21.49 EE VAT(0%) €0.00 €32.25
+Variant: Orange(30301) / Refill /
+1kg
+PETG Basic
+SKU: G00-G01-1.75-1000-
+SPLFREE 4 €13.44 €21.49 EE VAT(0%) €0.00 €32.25
+Variant: Pine Green(30503) /
+Refill / 1kg
+PETG Basic
+SKU: G00-Y01-1.75-1000-
+SPLFREE 4 €13.44 €21.49 EE VAT(0%) €0.00 €32.25
+Variant: Dark Beige(30403) /
+Refill / 1kg
+PETG Basic
+SKU: G00-K00-1.75-1000-
+SPLFREE 12 €13.44 €64.49 EE VAT(0%) €0.00 €96.74
+Variant: Black(30105) / Refill /
+1kg
+Remark: It is tax-free intra-Community delivery acc.
+Items Subtotal €419.20
+§4 No. 1b) VATA.
+Shipping €0.00
+Grand total €419.16
+Total exclude tax €419.16
+Tax EE VAT(0%) €0.00
+Net payment €419.16
+Thank you for your purchase!

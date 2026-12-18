@@ -1,11 +1,14 @@
 <?php
 
 use App\Models\Material;
+use App\Models\PurchaseInvoice;
+use App\Models\PurchaseInvoiceLine;
 use App\Models\StockMovement;
 use App\Support\Format;
 use App\Support\Slicer\Slicer;
 use App\Support\Stock\Ean;
 use App\Support\Stock\FilamentCatalog;
+use App\Support\Stock\InvoiceImporter;
 use Flux\Flux;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -21,7 +24,19 @@ new #[Title('Ladu')] class extends Component {
 
     public bool $showInactive = false;
 
+    /** Lahti olev ostuarve */
+    public ?int $invoiceId = null;
+
+    /** Arverea seos laotootega: rea id => toote id ('' = loo uus toode) */
+    public array $lineMaterials = [];
+
     public ?int $editingId = null;
+
+    /** Muudetav toode on arvelt loodud mustand: salvestamine kinnitab selle */
+    public bool $editingDraft = false;
+
+    /** Mustandi ühendamine: mustandi id => olemasoleva toote id */
+    public array $mergeInto = [];
 
     public string $name = '';
     public string $brand = '';
@@ -41,11 +56,19 @@ new #[Title('Ladu')] class extends Component {
     public function materials()
     {
         return Material::query()
+            ->where('is_draft', false)
             ->when(! $this->showInactive, fn ($q) => $q->where('is_active', true))
             ->orderByDesc('is_active')
             ->orderByRaw('coalesce(type, name)')
             ->orderBy('name')
             ->get();
+    }
+
+    /** Arvelt loodud tooted, mis ootavad kinnitamist. */
+    #[Computed]
+    public function drafts()
+    {
+        return Material::query()->where('is_draft', true)->orderBy('name')->get();
     }
 
     #[Computed]
@@ -117,6 +140,95 @@ new #[Title('Ladu')] class extends Component {
         return config('printcraft.slicer.enabled') ? Slicer::make(Slicer::BAMBU)->filamentBases() : [];
     }
 
+    #[Computed]
+    public function invoices()
+    {
+        return PurchaseInvoice::query()->withCount('lines')->latest('invoice_date')->latest('id')->limit(8)->get();
+    }
+
+    #[Computed]
+    public function invoice(): ?PurchaseInvoice
+    {
+        return $this->invoiceId ? PurchaseInvoice::with('lines.material')->find($this->invoiceId) : null;
+    }
+
+    /** Valik arverea sidumiseks: kõik tooted nime järgi. */
+    #[Computed]
+    public function materialChoices()
+    {
+        return Material::query()->orderBy('is_draft')->orderByDesc('is_active')->orderBy('name')->get(['id', 'name', 'is_active', 'is_draft']);
+    }
+
+    /** Brauser luges PDF-ist teksti. */
+    public function importInvoice(string $text, string $fileName = ''): void
+    {
+        try {
+            ['invoice' => $invoice, 'created' => $created] = InvoiceImporter::import(mb_substr($text, 0, 200000), $fileName, auth()->user());
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return;
+        }
+
+        $this->openInvoice($invoice->id);
+        Flux::toast(
+            variant: $created ? 'success' : 'warning',
+            text: $created
+                ? "Arve {$invoice->invoice_number}: {$invoice->lines()->count()} filamendirida. Vaata seosed üle."
+                : "Arve {$invoice->invoice_number} on juba üles laaditud.",
+        );
+        unset($this->invoices);
+    }
+
+    public function openInvoice(int $id): void
+    {
+        $invoice = PurchaseInvoice::with('lines')->findOrFail($id);
+        $this->invoiceId = $invoice->id;
+        $this->lineMaterials = $invoice->lines->mapWithKeys(fn (PurchaseInvoiceLine $line) => [$line->id => (string) $line->material_id])->all();
+        unset($this->invoice);
+    }
+
+    public function closeInvoice(): void
+    {
+        $this->invoiceId = null;
+        $this->lineMaterials = [];
+    }
+
+    /** Arverea seose muutmine valikust. */
+    public function updatedLineMaterials(mixed $value, string $key): void
+    {
+        $line = PurchaseInvoiceLine::where('purchase_invoice_id', $this->invoiceId)->findOrFail((int) $key);
+        $materialId = $value === '' ? null : Material::findOrFail((int) $value)->id;
+        $line->update(['material_id' => $materialId]);
+        unset($this->invoice);
+    }
+
+    /** Hinnad arvelt; vastuvõtul ka kogused lattu. */
+    public function applyInvoice(bool $receive): void
+    {
+        $invoice = PurchaseInvoice::findOrFail($this->invoiceId);
+
+        try {
+            $result = InvoiceImporter::apply($invoice, $receive, auth()->user());
+        } catch (\RuntimeException $e) {
+            Flux::toast(variant: 'danger', text: $e->getMessage());
+
+            return;
+        }
+
+        $parts = ["{$result['prices']} hinda uuendatud"];
+        if ($receive) {
+            $parts[] = "{$result['rolls']} rulli lattu";
+        }
+        if ($result['created']) {
+            $parts[] = "{$result['created']} uut toodet";
+        }
+        Flux::toast(variant: 'success', text: "Arve {$invoice->invoice_number}: ".implode(', ', $parts).'.');
+
+        $this->openInvoice($invoice->id);
+        unset($this->invoices, $this->materials, $this->movements, $this->materialChoices, $this->drafts);
+    }
+
     /** Käsitsi sisestatud kood. */
     public function search(): void
     {
@@ -162,6 +274,7 @@ new #[Title('Ladu')] class extends Component {
 
         $this->resetValidation();
         $this->editingId = $material->id;
+        $this->editingDraft = $material->is_draft;
         $this->name = $material->name;
         $this->brand = (string) $material->brand;
         $this->line = (string) $material->line;
@@ -241,9 +354,11 @@ new #[Title('Ladu')] class extends Component {
             $attributes['name'] = $data['name'];
         }
 
+        $confirmed = false;
         if ($this->editingId) {
             $material = Material::findOrFail($this->editingId);
-            $material->update($attributes);
+            $confirmed = $material->is_draft;
+            $material->update($attributes + ['is_draft' => false]);
         } else {
             $material = Material::create($attributes);
             if ((int) $data['initial_rolls'] > 0) {
@@ -253,10 +368,14 @@ new #[Title('Ladu')] class extends Component {
         }
 
         Flux::modal('material-form')->close();
-        Flux::toast(variant: 'success', text: $this->editingId ? "{$material->name} salvestatud." : "{$material->name} lisatud, laos {$this->rolls($material->stock_rolls)}.");
+        Flux::toast(variant: 'success', text: match (true) {
+            $confirmed => "{$material->name} kinnitatud.",
+            (bool) $this->editingId => "{$material->name} salvestatud.",
+            default => "{$material->name} lisatud, laos {$this->rolls($material->stock_rolls)}.",
+        });
 
         $this->resetForm();
-        unset($this->materials, $this->scanned, $this->movements, $this->brands);
+        unset($this->materials, $this->scanned, $this->movements, $this->brands, $this->drafts, $this->materialChoices);
     }
 
     /** +1 rull lattu või −1 rull kasutusse. */
@@ -284,6 +403,43 @@ new #[Title('Ladu')] class extends Component {
         unset($this->materials, $this->scanned, $this->movements);
     }
 
+    /** Mustand on tegelikult juba laos olev toode (nt skannitud eestikeelse värviga). */
+    public function mergeDraft(int $draftId): void
+    {
+        $draft = Material::where('is_draft', true)->findOrFail($draftId);
+        $targetId = (int) ($this->mergeInto[$draftId] ?? 0);
+        $target = Material::where('is_draft', false)->find($targetId);
+
+        if ($target === null) {
+            Flux::toast(variant: 'danger', text: 'Vali toode, millega mustand ühendada.');
+
+            return;
+        }
+
+        $name = $draft->name;
+        InvoiceImporter::merge($draft, $target, auth()->user());
+        unset($this->mergeInto[$draftId]);
+
+        Flux::toast(variant: 'success', text: "{$name} ühendatud tootega {$target->name}.");
+        unset($this->materials, $this->drafts, $this->movements, $this->materialChoices, $this->invoice);
+    }
+
+    /** Vale mustand ära (ainult kui sellel rulle pole). */
+    public function discardDraft(int $draftId): void
+    {
+        $draft = Material::where('is_draft', true)->findOrFail($draftId);
+
+        if ($draft->stock_rolls > 0) {
+            Flux::toast(variant: 'danger', text: "{$draft->name}: laos on rulle. Ühenda see õige tootega või kinnita.");
+
+            return;
+        }
+
+        $draft->delete();
+        Flux::toast(text: "Mustand {$draft->name} kustutatud.");
+        unset($this->drafts, $this->materialChoices, $this->invoice);
+    }
+
     public function closeScanned(): void
     {
         $this->scannedId = null;
@@ -298,7 +454,7 @@ new #[Title('Ladu')] class extends Component {
     {
         $this->resetValidation();
         $this->reset([
-            'editingId', 'name', 'brand', 'line', 'type', 'color_name', 'color_hex', 'ean', 'roll_grams', 'roll_price',
+            'editingId', 'editingDraft', 'name', 'brand', 'line', 'type', 'color_name', 'color_hex', 'ean', 'roll_grams', 'roll_price',
             'initial_rolls', 'description', 'slicer_filament', 'is_active',
         ]);
     }
@@ -387,6 +543,143 @@ new #[Title('Ladu')] class extends Component {
         </flux:callout>
     @endif
 
+    {{-- Ostuarved --}}
+    <div class="pc-sheet mb-6 p-4 sm:p-5" x-data="invoiceUpload">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="font-heading text-base font-semibold text-black">Bambu arved</h2>
+            <span class="text-xs text-pc-muted">Hinnad ja kogused arvelt. PDF loetakse sinu seadmes, serverisse läheb ainult tekst.</span>
+        </div>
+
+        <label
+            class="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center text-sm transition-colors"
+            :class="dragging ? 'border-pc-700 bg-pc-canvas' : 'border-pc-rule hover:border-zinc-400'"
+            x-on:dragover.prevent="dragging = true"
+            x-on:dragleave.prevent="dragging = false"
+            x-on:drop.prevent="drop($event)"
+        >
+            <input type="file" accept="application/pdf,.pdf" class="sr-only" x-on:change="load($event.target.files[0]); $event.target.value = ''">
+            <span x-show="! busy" class="text-zinc-700">Lohista siia Bambu arve (PDF) või klõpsa, et fail valida</span>
+            <span x-show="busy" x-cloak class="text-zinc-700">Loen arvet…</span>
+        </label>
+        <p x-show="error" x-text="error" x-cloak class="mt-2 text-sm text-red-700"></p>
+
+        @if ($this->invoice)
+            @php $invoice = $this->invoice; @endphp
+            <div class="mt-4 rounded-xl border border-pc-rule p-3 sm:p-4">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                        <p class="font-heading text-base font-semibold text-black">Arve {{ $invoice->invoice_number }}</p>
+                        <p class="text-xs text-pc-muted">
+                            {{ $invoice->invoice_date?->format('d.m.Y') }} · tellimus {{ $invoice->order_number }} · kokku {{ \App\Support\Format::eur($invoice->total) }}
+                            @if ($invoice->received_at) · <span class="text-black">lattu võetud {{ $invoice->received_at->timezone('Europe/Tallinn')->format('d.m H:i') }}</span>
+                            @elseif ($invoice->prices_applied_at) · hinnad uuendatud @endif
+                        </p>
+                    </div>
+                    <button type="button" wire:click="closeInvoice" class="text-pc-muted hover:text-black" aria-label="Sulge arve">&times;</button>
+                </div>
+
+                <div class="mt-3 overflow-x-auto">
+                    <table class="w-full min-w-[36rem] text-sm tabular-nums">
+                        <thead>
+                            <tr class="border-b border-pc-rule text-left text-xs text-pc-muted">
+                                <th class="py-1.5 pe-3 font-medium">Arvel</th>
+                                <th class="py-1.5 pe-3 text-right font-medium">Rulle</th>
+                                <th class="py-1.5 pe-3 text-right font-medium">€/rull</th>
+                                <th class="py-1.5 pe-3 text-right font-medium">€/kg</th>
+                                <th class="py-1.5 font-medium">Laos olev toode</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-pc-rule/50">
+                            @foreach ($invoice->lines as $line)
+                                <tr wire:key="line-{{ $line->id }}">
+                                    <td class="py-1.5 pe-3">
+                                        <span class="text-black">{{ $line->product }} {{ $line->color }}</span>
+                                        <span class="block text-xs text-pc-muted">{{ $line->packaging === 'refill' ? 'täide' : 'rulliga' }}, {{ $line->grams }} g{{ $line->gift ? ', kingitus' : '' }}</span>
+                                    </td>
+                                    <td class="py-1.5 pe-3 text-right">{{ $line->quantity }}</td>
+                                    <td class="py-1.5 pe-3 text-right">{{ $line->gift ? '0' : \App\Support\Format::number($line->unit_cost) }}</td>
+                                    <td class="py-1.5 pe-3 text-right">{{ $line->gift ? '–' : \App\Support\Format::number($line->pricePerKg()) }}</td>
+                                    <td class="py-1.5">
+                                        <select wire:model.live="lineMaterials.{{ $line->id }}" class="w-full min-w-48 rounded-md border border-pc-rule bg-white px-2 py-1.5 text-sm" @disabled($invoice->received_at)>
+                                            <option value="">Loo uus toode</option>
+                                            @foreach ($this->materialChoices as $choice)
+                                                <option value="{{ $choice->id }}">{{ $choice->name }}{{ $choice->is_draft ? ' (kinnitamata)' : ($choice->is_active ? '' : ' (pole kasutusel)') }}</option>
+                                            @endforeach
+                                        </select>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+
+                <p class="mt-3 text-xs text-pc-muted">
+                    Hind on rea lõppsumma jagatud kogusega (soodustus sees, käibemaks 0 %). Toote kilohinnaks jääb kõige uuema arve hind.
+                    Seo iga rida õige laotootega. Kui toodet laos pole, tekib arve põhjal mustand, mille kinnitad allpool.
+                </p>
+
+                <div class="mt-3 flex flex-wrap gap-2">
+                    <flux:button wire:click="applyInvoice(false)" wire:loading.attr="disabled">Uuenda ainult hinnad</flux:button>
+                    @unless ($invoice->received_at)
+                        <flux:button variant="primary" wire:click="applyInvoice(true)" wire:confirm="Võtta kõik {{ $invoice->lines->sum('quantity') }} rulli lattu? Tee seda ainult siis, kui pakk on kohal ja rulle pole eraldi skannitud." wire:loading.attr="disabled">Võta tellimus lattu ({{ $invoice->lines->sum('quantity') }} rulli)</flux:button>
+                    @endunless
+                </div>
+            </div>
+        @elseif ($this->invoices->isNotEmpty())
+            <ul class="mt-3 divide-y divide-pc-rule/50 text-sm">
+                @foreach ($this->invoices as $item)
+                    <li class="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <button type="button" wire:click="openInvoice({{ $item->id }})" class="text-left text-black hover:underline">
+                            {{ $item->invoice_number }}
+                            <span class="text-pc-muted">· {{ $item->invoice_date?->format('d.m.Y') }} · {{ $item->lines_count }} rida</span>
+                        </button>
+                        <span class="text-xs {{ $item->received_at ? 'text-black' : 'text-pc-muted' }}">
+                            {{ $item->received_at ? 'lattu võetud' : ($item->prices_applied_at ? 'hinnad uuendatud' : 'üle vaatamata') }}
+                        </span>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+    </div>
+
+    {{-- Arvelt loodud mustandid --}}
+    @if ($this->drafts->isNotEmpty())
+        <div class="mb-6 rounded-xl border border-amber-300 bg-amber-50/60 p-4 sm:p-5">
+            <h2 class="font-heading text-base font-semibold text-black">Kinnitamata tooted ({{ $this->drafts->count() }})</h2>
+            <p class="mt-1 text-sm text-zinc-700">Need tooted tekkisid arvelt. Kontrolli ja kinnita need või ühenda juba laos oleva tootega. Kalkulaatoris neid enne kinnitamist ei näe.</p>
+
+            <ul class="mt-3 divide-y divide-amber-200">
+                @foreach ($this->drafts as $draft)
+                    <li wire:key="draft-{{ $draft->id }}" class="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+                        <div class="flex min-w-0 grow basis-60 items-center gap-3">
+                            {!! $swatch($draft->color_hex) !!}
+                            <div class="min-w-0">
+                                <p class="truncate text-sm text-black">{{ $draft->name }}</p>
+                                <p class="text-xs text-pc-muted">
+                                    {{ $draft->supplier_sku }} · {{ $this->rolls($draft->stock_rolls) }}
+                                    @if ($draft->price_per_kg !== null) · {{ \App\Support\Format::eur($draft->price_per_kg) }}/kg @endif
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <flux:button size="sm" variant="primary" wire:click="edit({{ $draft->id }})">Kontrolli ja kinnita</flux:button>
+                            <select wire:model="mergeInto.{{ $draft->id }}" class="max-w-56 rounded-md border border-pc-rule bg-white px-2 py-1.5 text-sm" aria-label="Ühenda tootega">
+                                <option value="">või ühenda tootega…</option>
+                                @foreach ($this->materials as $choice)
+                                    <option value="{{ $choice->id }}">{{ $choice->name }}</option>
+                                @endforeach
+                            </select>
+                            <flux:button size="sm" wire:click="mergeDraft({{ $draft->id }})">Ühenda</flux:button>
+                            @if ($draft->stock_rolls === 0)
+                                <flux:button size="sm" variant="ghost" icon="trash" wire:click="discardDraft({{ $draft->id }})" wire:confirm="Kustutada mustand {{ $draft->name }}?" aria-label="Kustuta mustand" />
+                            @endif
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     {{-- Laoseis --}}
     <div class="mb-3 flex items-baseline justify-between">
         <h2 class="font-heading text-base font-semibold text-black">Laoseis</h2>
@@ -453,7 +746,10 @@ new #[Title('Ladu')] class extends Component {
     <flux:modal name="material-form" class="w-full md:w-[34rem]">
         <form wire:submit="save" class="space-y-5">
             <div>
-                <flux:heading size="lg">{{ $editingId ? 'Muuda toodet' : ($ean !== '' ? 'Uus toode' : 'Lisa toode') }}</flux:heading>
+                <flux:heading size="lg">{{ $editingDraft ? 'Kontrolli ja kinnita toode' : ($editingId ? 'Muuda toodet' : ($ean !== '' ? 'Uus toode' : 'Lisa toode')) }}</flux:heading>
+                @if ($editingDraft)
+                    <flux:text class="mt-1">Toode tekkis Bambu arvelt. Kontrolli nimi, värv ja hind, lisa EAN-kood, kui see on sul käepärast, ja salvesta.</flux:text>
+                @endif
                 @if (! $editingId && $ean !== '')
                     <flux:text class="mt-1">Koodi {{ $ean }} pole veel laos. Täida andmed üks kord, edaspidi tunneb rakendus selle ära.</flux:text>
                 @endif
@@ -539,7 +835,7 @@ new #[Title('Ladu')] class extends Component {
                 <flux:modal.close>
                     <flux:button variant="ghost">Tühista</flux:button>
                 </flux:modal.close>
-                <flux:button type="submit" variant="primary">Salvesta</flux:button>
+                <flux:button type="submit" variant="primary">{{ $editingDraft ? 'Kinnita' : 'Salvesta' }}</flux:button>
             </div>
         </form>
 
