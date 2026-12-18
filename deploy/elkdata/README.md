@@ -52,7 +52,7 @@ bash ~/printcraft/deploy/elkdata/update.sh
 koopia (pakkumiste PDF-id, mudelid). Koopiad hoitakse 30 päeva. Elkdata paneelis **Veebiserver → Crontab**:
 
 ```
-15 3 * * *  bash $HOME/printcraft/deploy/elkdata/backup.sh >> $HOME/varukoopiad/varukoopia.log 2>&1
+Programm: bash shell, skript: /www/apache/domains/www.printcraft.ee/printcraft/deploy/elkdata/backup.sh, aeg: iga päev 3.15
 ```
 
 Taastamine: `gzip -dc ~/varukoopiad/printcraft-db-<kuupäev>.sql.gz | mysql -h 127.0.0.1 -u vhost140541s1 -p vhost140541s1`

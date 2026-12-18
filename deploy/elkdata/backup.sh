@@ -1,21 +1,30 @@
 #!/usr/bin/env bash
 # Printcrafti igapäevane varukoopia: andmebaas ja failid (pakkumiste PDF-id, mudelid).
-# Elkdata Crontab:  15 3 * * *  bash $HOME/printcraft/deploy/elkdata/backup.sh >> $HOME/varukoopiad/varukoopia.log 2>&1
-# Käsitsi:          bash ~/printcraft/deploy/elkdata/backup.sh
+# Elkdata Crontab: „Vali skripti käivitamise programm“ → bash shell, skript
+#   /www/apache/domains/www.printcraft.ee/printcraft/deploy/elkdata/backup.sh, iga päev kell 3.15
+# Käsitsi:  bash ~/printcraft/deploy/elkdata/backup.sh
 #
-# Koopiad jäävad kausta ~/varukoopiad 30 päevaks. Kaust on väljaspool veebikausta,
-# Elkdata enda varukoopiad hõlmavad ka seda.
+# Koopiad jäävad rakenduse kõrvale kausta varukoopiad (väljaspool veebikausta) 30 päevaks.
+# Elkdata enda varukoopiad hõlmavad ka seda kausta.
 set -euo pipefail
 
-APP_DIR="${APP_DIR:-$HOME/printcraft}"
+# Teed skripti asukoha järgi: ajastatud töö kodukaust võib olla teine kui SSH-s
+APP_DIR="${APP_DIR:-$(cd "$(dirname "$0")/../.." && pwd -P)}"
 PHP_BIN="${PHP_BIN:-/usr/local/php84/bin/php}"
-DEST="${DEST:-$HOME/varukoopiad}"
+DEST="${DEST:-$(dirname "$APP_DIR")/varukoopiad}"
 KEEP_DAYS="${KEEP_DAYS:-30}"
 STAMP="$(date +%Y-%m-%d_%H%M)"
+export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
 
 mkdir -p "$DEST"
 chmod 700 "$DEST"
 umask 077
+
+# Ajastatud töös (ilma terminalita) läheb väljund logifaili
+if [ ! -t 1 ]; then
+    exec >> "$DEST/varukoopia.log" 2>&1
+fi
+trap 'echo "$(date "+%Y-%m-%d %H:%M") VIGA: varukoopia ebaõnnestus (rida $LINENO)"' ERR
 
 # Andmebaasi andmed .env failist (Laraveli enda lugemisega, et jutumärgid ja erimärgid oleksid õiged)
 DB_VARS="$(cd "$APP_DIR" && "$PHP_BIN" -r '
@@ -52,4 +61,6 @@ gzip -t "$DEST/printcraft-db-$STAMP.sql.gz"
 
 find "$DEST" -name 'printcraft-*' -type f -mtime +"$KEEP_DAYS" -delete
 
-echo "$(date '+%Y-%m-%d %H:%M') varukoopia valmis: $(du -h "$DEST/printcraft-db-$STAMP.sql.gz" | cut -f1) andmebaas, $(du -h "$DEST/printcraft-failid-$STAMP.tar.gz" | cut -f1) faile"
+# Tegelik suurus (du näitab ZFS-il värske faili puhul ainult ühte plokki)
+kb() { echo "$(( ($(wc -c < "$1") + 1023) / 1024 )) kB"; }
+echo "$(date '+%Y-%m-%d %H:%M') varukoopia valmis: andmebaas $(kb "$DEST/printcraft-db-$STAMP.sql.gz"), failid $(kb "$DEST/printcraft-failid-$STAMP.tar.gz")"
