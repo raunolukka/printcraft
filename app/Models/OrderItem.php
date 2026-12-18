@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $order_id
  * @property string $name
  * @property int $quantity
+ * @property int $printed_quantity
  * @property int|null $printer_id
  * @property string|null $materials
  * @property string $cost
@@ -26,7 +27,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $failed_attempts
  */
 #[Fillable([
-    'order_id', 'name', 'quantity', 'printer_id', 'materials', 'cost', 'total_price', 'print_minutes',
+    'order_id', 'name', 'quantity', 'printed_quantity', 'printer_id', 'materials', 'cost', 'total_price', 'print_minutes',
     'plates', 'grams', 'calculation', 'actual_labor_minutes', 'failed_attempts', 'sort',
 ])]
 class OrderItem extends Model
@@ -35,6 +36,7 @@ class OrderItem extends Model
     {
         return [
             'quantity' => 'integer',
+            'printed_quantity' => 'integer',
             'cost' => 'decimal:2',
             'total_price' => 'decimal:2',
             'print_minutes' => 'integer',
@@ -60,6 +62,12 @@ class OrderItem extends Model
     public function printer(): BelongsTo
     {
         return $this->belongsTo(Printer::class);
+    }
+
+    /** Prinditud tükid, kuni tellitud koguseni. */
+    public function printedCount(): int
+    {
+        return min(max(0, $this->printed_quantity), $this->quantity);
     }
 
     /** Käsitsi lisatud rida (ilma kalkulaatorita). */

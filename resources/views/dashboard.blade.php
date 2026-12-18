@@ -56,7 +56,7 @@
                             <th class="px-4 py-2 font-medium">Klient</th>
                             <th class="px-4 py-2 font-medium">Staatus</th>
                             <th class="px-4 py-2 font-medium">Tähtaeg</th>
-                            <th class="px-4 py-2 text-right font-medium">Detaile</th>
+                            <th class="px-4 py-2 font-medium">Prinditud</th>
                             <th class="px-4 py-2 text-right font-medium">Summa</th>
                         </tr>
                     </thead>
@@ -75,7 +75,17 @@
                                 <td @class(['px-4 py-2 whitespace-nowrap', 'font-medium text-red-700' => $order->isOverdue(), 'text-zinc-700' => ! $order->isOverdue()])>
                                     {{ $order->due_date?->format('d.m.Y') ?? '–' }}{{ $order->isOverdue() ? ', hilinenud' : '' }}
                                 </td>
-                                <td class="px-4 py-2 text-right text-zinc-700">{{ $order->items->sum('quantity') ?: '–' }}</td>
+                                <td class="px-4 py-2 whitespace-nowrap">
+                                    @php $progress = $order->progress(); @endphp
+                                    @if ($progress['total'] > 0)
+                                        <span class="flex items-center gap-2">
+                                            <span class="text-xs tabular-nums text-zinc-700">{{ $progress['done'] }}/{{ $progress['total'] }}</span>
+                                            <x-progress-bar :done="$progress['done']" :total="$progress['total']" class="w-28" />
+                                        </span>
+                                    @else
+                                        <span class="text-pc-muted">–</span>
+                                    @endif
+                                </td>
                                 <td class="px-4 py-2 text-right text-black">{{ $order->items->isEmpty() ? '–' : Format::eur($order->total()) }}</td>
                             </tr>
                         @endforeach

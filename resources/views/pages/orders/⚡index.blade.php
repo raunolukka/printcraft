@@ -174,7 +174,7 @@ new #[Title('Tellimused')] class extends Component {
                     <th class="px-4 py-2 font-medium">Saabus</th>
                     <th class="px-4 py-2 font-medium">Tähtaeg</th>
                     <th class="px-4 py-2 text-right font-medium">Summa</th>
-                    <th class="px-4 py-2 font-medium">Makse</th>
+                    <th class="px-4 py-2 font-medium">Prinditud</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-pc-rule/60">
@@ -196,7 +196,17 @@ new #[Title('Tellimused')] class extends Component {
                             {{ $order->due_date?->format('d.m.Y') ?? '–' }}
                         </td>
                         <td class="px-4 py-2 text-right whitespace-nowrap text-black tabular-nums">{{ $order->items->isEmpty() ? '–' : $eur($order->total()) }}</td>
-                        <td class="px-4 py-2 whitespace-nowrap text-zinc-700">{{ $order->payment_status->label() }}</td>
+                        <td class="px-4 py-2 whitespace-nowrap">
+                            @php $progress = $order->progress(); @endphp
+                            @if ($progress['total'] > 0)
+                                <span class="flex items-center gap-2">
+                                    <span class="text-xs tabular-nums text-zinc-700">{{ $progress['done'] }}/{{ $progress['total'] }}</span>
+                                    <x-progress-bar :done="$progress['done']" :total="$progress['total']" class="w-28" />
+                                </span>
+                            @else
+                                <span class="text-pc-muted">–</span>
+                            @endif
+                        </td>
                     </tr>
                 @empty
                     <tr>

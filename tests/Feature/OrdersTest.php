@@ -260,16 +260,12 @@ class OrdersTest extends TestCase
 
         Livewire::test('pages::orders.show', ['order' => $order])
             ->set('status', 'kinnitatud')
-            ->set('invoice_number', '2026-118')
-            ->set('invoice_date', '2026-12-16')
-            ->set('payment_status', 'makstud')
             ->set('due_date', '2026-12-20')
             ->call('save')
             ->assertHasNoErrors();
 
         $order->refresh();
         $this->assertSame(OrderStatus::Confirmed, $order->status);
-        $this->assertSame('2026-118', $order->invoice_number);
         $this->assertSame('2026-12-20', $order->due_date->toDateString());
         $this->assertNotNull($order->answered_at);
     }
@@ -311,5 +307,37 @@ class OrdersTest extends TestCase
             ->call('addManualItem')
             ->call('saveItem')
             ->assertHasErrors(['item_name', 'item_unit_price']);
+    }
+    public function test_printed_pieces_are_tracked_per_item_and_order(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $order = $this->order(['status' => OrderStatus::Confirmed]);
+        $lynx = $order->items()->create(['name' => 'Ilves', 'quantity' => 20, 'calculation' => []]);
+        $stand = $order->items()->create(['name' => 'Alus', 'quantity' => 5, 'calculation' => []]);
+
+        $component = Livewire::test('pages::orders.show', ['order' => $order])
+            ->assertSee('Prinditud')
+            ->call('setPrinted', $lynx->id, '4');
+
+        $this->assertSame(4, $lynx->fresh()->printed_quantity);
+        // Esimene prinditud tükk viib kinnitatud tellimuse printimisele
+        $this->assertSame(OrderStatus::Printing, $order->fresh()->status);
+        $this->assertSame(['done' => 4, 'total' => 25, 'percent' => 16], $order->fresh()->load('items')->progress());
+
+        $component->call('addPrinted', $lynx->id, 1)
+            ->call('addPrinted', $stand->id, -1)
+            ->call('setPrinted', $stand->id, '99');
+
+        $this->assertSame(5, $lynx->fresh()->printed_quantity);
+        $this->assertSame(5, $stand->fresh()->printed_quantity);
+
+        $component->call('setPrinted', $lynx->id, '20')
+            ->assertSee('Märgi valmis')
+            ->call('markReady');
+
+        $this->assertSame(OrderStatus::Ready, $order->fresh()->status);
+        $this->assertSame(100, $order->fresh()->load('items')->progress()['percent']);
+
+        $this->get(route('orders.index', ['staatus' => 'koik']))->assertOk()->assertSee('25/25');
     }
 }

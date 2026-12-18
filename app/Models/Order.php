@@ -147,6 +147,23 @@ class Order extends Model
         return (float) $this->items->sum('total_price');
     }
 
+    /**
+     * Tootmise järg kogu tellimuse peale: prinditud tükid / tellitud tükid.
+     *
+     * @return array{done: int, total: int, percent: int|null}
+     */
+    public function progress(): array
+    {
+        $total = (int) $this->items->sum('quantity');
+        $done = (int) $this->items->sum(fn (OrderItem $item) => $item->printedCount());
+
+        return [
+            'done' => $done,
+            'total' => $total,
+            'percent' => $total > 0 ? (int) floor($done / $total * 100) : null,
+        ];
+    }
+
     public function cost(): float
     {
         return (float) $this->items->sum('cost');

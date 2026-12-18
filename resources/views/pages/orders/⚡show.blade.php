@@ -3,7 +3,6 @@
 use App\Enums\DeliveryMethod;
 use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
-use App\Enums\PaymentStatus;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\PricingSetting;
@@ -25,9 +24,6 @@ new class extends Component {
     public string $received_at = '';
     public string $due_date = '';
     public string $delivery_method = '';
-    public string $invoice_number = '';
-    public string $invoice_date = '';
-    public string $payment_status = '';
     public string $notes = '';
 
     // Detaili muutmine
@@ -101,13 +97,9 @@ new class extends Component {
             'received_at' => ['required', 'date'],
             'due_date' => ['nullable', 'date'],
             'delivery_method' => ['nullable', Rule::enum(DeliveryMethod::class)],
-            'invoice_number' => ['nullable', 'string', 'max:50'],
-            'invoice_date' => ['nullable', 'date'],
-            'payment_status' => ['required', Rule::enum(PaymentStatus::class)],
             'notes' => ['nullable', 'string', 'max:5000'],
         ], attributes: [
             'title' => 'pealkiri', 'received_at' => 'saabumise kuupäev', 'due_date' => 'tähtaeg',
-            'invoice_number' => 'arve number', 'invoice_date' => 'arve kuupäev',
         ]);
 
         foreach ($data as $key => $value) {
@@ -214,6 +206,42 @@ new class extends Component {
         unset($this->items);
     }
 
+    /** Prinditud tükkide arv: −1 / +1 nupud või otse sisestatud arv. */
+    public function setPrinted(int $id, mixed $value): void
+    {
+        $item = $this->findItem($id);
+        $printed = max(0, min($item->quantity, (int) $value));
+        $item->update(['printed_quantity' => $printed]);
+
+        // Esimene prinditud tükk: kinnitatud tellimus on nüüd printimisel
+        if ($printed > 0 && $this->order->status === OrderStatus::Confirmed) {
+            $this->order->update(['status' => OrderStatus::Printing]);
+            $this->status = OrderStatus::Printing->value;
+        }
+
+        $this->order->unsetRelation('items');
+        unset($this->items);
+
+        $progress = $this->order->progress();
+        if ($progress['total'] > 0 && $progress['done'] >= $progress['total'] && $this->order->status === OrderStatus::Printing) {
+            Flux::toast(variant: 'success', text: 'Kõik detailid on prinditud. Märgi tellimus valmis, kui järeltöötlus on tehtud.');
+        }
+    }
+
+    public function addPrinted(int $id, int $delta): void
+    {
+        $item = $this->findItem($id);
+        $this->setPrinted($id, $item->printed_quantity + max(-1000, min(1000, $delta)));
+    }
+
+    /** Kõik detailid prinditud ja tellimus valmis. */
+    public function markReady(): void
+    {
+        $this->order->update(['status' => OrderStatus::Ready]);
+        $this->status = OrderStatus::Ready->value;
+        Flux::toast(variant: 'success', text: 'Tellimus on valmis.');
+    }
+
     public function deleteItem(int $id): void
     {
         $this->findItem($id)->delete();
@@ -272,9 +300,6 @@ new class extends Component {
         $this->received_at = $o->received_at->toDateString();
         $this->due_date = (string) $o->due_date?->toDateString();
         $this->delivery_method = (string) $o->delivery_method?->value;
-        $this->invoice_number = (string) $o->invoice_number;
-        $this->invoice_date = (string) $o->invoice_date?->toDateString();
-        $this->payment_status = $o->payment_status->value;
         $this->notes = (string) $o->notes;
     }
 }; ?>
@@ -287,6 +312,8 @@ new class extends Component {
     $cost = (float) $items->sum('cost');
     $customer = $order->customer;
     $hours = fn (int $minutes) => intdiv($minutes, 60).' h '.($minutes % 60).' min';
+    $order->setRelation('items', $items);
+    $progress = $order->progress();
 @endphp
 
 <section class="w-full" x-on:open-pdf.window="window.open($event.detail.url, '_blank')">
@@ -323,7 +350,18 @@ new class extends Component {
             {{-- Detailid --}}
             <div class="pc-sheet">
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-pc-rule/70 px-5 py-3">
-                    <h2 class="font-heading text-base font-semibold text-black">Detailid</h2>
+                    <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+                        <h2 class="font-heading text-base font-semibold text-black">Detailid</h2>
+                        @if ($progress['total'] > 0)
+                            <span class="flex items-center gap-2 text-sm text-zinc-700">
+                                Prinditud <span class="tabular-nums text-black">{{ $progress['done'] }} / {{ $progress['total'] }} tk</span>
+                                <x-progress-bar :done="$progress['done']" :total="$progress['total']" class="w-32" />
+                            </span>
+                            @if ($progress['done'] >= $progress['total'] && in_array($order->status, [\App\Enums\OrderStatus::Confirmed, \App\Enums\OrderStatus::Printing], true))
+                                <flux:button size="sm" variant="primary" icon="check" wire:click="markReady">Märgi valmis</flux:button>
+                            @endif
+                        @endif
+                    </div>
                     <div class="flex flex-wrap gap-2">
                         <flux:button size="sm" icon="plus" wire:click="addManualItem">Lisa käsitsi</flux:button>
                         <flux:button size="sm" icon="calculator" :href="route('calculator.index', ['tellimus' => $order->id])" wire:navigate>Lisa detail kalkulaatoriga</flux:button>
@@ -340,6 +378,7 @@ new class extends Component {
                                     <th class="px-5 py-2 font-medium">Nimetus</th>
                                     <th class="px-3 py-2 font-medium">Printer</th>
                                     <th class="px-3 py-2 text-right font-medium">Kogus</th>
+                                    <th class="px-3 py-2 font-medium">Prinditud</th>
                                     <th class="px-3 py-2 text-right font-medium">Printimine</th>
                                     <th class="px-3 py-2 text-right font-medium">Kulu</th>
                                     <th class="px-3 py-2 text-right font-medium">Hind</th>
@@ -362,6 +401,17 @@ new class extends Component {
                                         </td>
                                         <td class="px-3 py-2 whitespace-nowrap text-zinc-700">{{ $item->printer?->name ?? '–' }}</td>
                                         <td class="px-3 py-2 text-right whitespace-nowrap">{{ $item->quantity }} tk</td>
+                                        <td class="px-3 py-2 whitespace-nowrap">
+                                            <div class="flex items-center gap-1">
+                                                <button type="button" wire:click="addPrinted({{ $item->id }}, -1)" @disabled($item->printedCount() <= 0) class="flex size-8 items-center justify-center rounded-md border border-pc-rule text-zinc-700 hover:border-zinc-400 hover:text-black disabled:opacity-40" aria-label="Üks vähem prinditud">&minus;</button>
+                                                <input type="number" min="0" max="{{ $item->quantity }}" value="{{ $item->printedCount() }}" wire:key="printed-{{ $item->id }}-{{ $item->printed_quantity }}"
+                                                    wire:change="setPrinted({{ $item->id }}, $event.target.value)" x-on:keydown.enter.prevent="$event.target.blur()"
+                                                    class="h-8 w-14 rounded-md border border-pc-rule px-1.5 text-right text-sm tabular-nums" aria-label="Prinditud tükke ({{ $item->name }})">
+                                                <span class="text-xs text-pc-muted">/ {{ $item->quantity }}</span>
+                                                <button type="button" wire:click="addPrinted({{ $item->id }}, 1)" @disabled($item->printedCount() >= $item->quantity) class="flex size-8 items-center justify-center rounded-md border border-pc-rule text-zinc-700 hover:border-zinc-400 hover:text-black disabled:opacity-40" aria-label="Üks juurde prinditud">+</button>
+                                            </div>
+                                            <x-progress-bar :done="$item->printedCount()" :total="$item->quantity" class="mt-1 w-full" />
+                                        </td>
                                         <td class="px-3 py-2 text-right whitespace-nowrap text-zinc-700">{{ $hours($item->print_minutes) }}</td>
                                         <td class="px-3 py-2 text-right whitespace-nowrap text-zinc-700">{{ $eur($item->cost) }}</td>
                                         <td class="px-3 py-2 text-right whitespace-nowrap text-black">{{ $eur($item->total_price) }}</td>
@@ -389,7 +439,7 @@ new class extends Component {
                             </tbody>
                             <tfoot>
                                 <tr class="border-t border-pc-rule font-semibold">
-                                    <td class="px-5 py-2 text-black" colspan="4">Kokku, km-ta</td>
+                                    <td class="px-5 py-2 text-black" colspan="5">Kokku, km-ta</td>
                                     <td class="px-3 py-2 text-right text-zinc-700">{{ $eur($cost) }}</td>
                                     <td class="px-3 py-2 text-right text-black">{{ $eur($total) }}</td>
                                     <td class="px-3 py-2 text-right text-zinc-700">{{ $total > 0 ? $fmt((1 - $cost / $total) * 100, 0).' %' : '–' }}</td>
@@ -483,18 +533,6 @@ new class extends Component {
                     @endforeach
                 </flux:select>
             </div>
-
-            <flux:separator variant="subtle" />
-
-            <div class="grid gap-4 sm:grid-cols-2">
-                <flux:input wire:model="invoice_number" label="Arve number" />
-                <flux:input wire:model="invoice_date" label="Arve kuupäev" type="date" />
-            </div>
-            <flux:select wire:model="payment_status" label="Makse">
-                @foreach (\App\Enums\PaymentStatus::cases() as $case)
-                    <flux:select.option :value="$case->value">{{ $case->label() }}</flux:select.option>
-                @endforeach
-            </flux:select>
 
             <flux:textarea wire:model="notes" label="Sisemised märkused" rows="3" />
 
