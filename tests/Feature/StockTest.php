@@ -6,6 +6,7 @@ use App\Models\Material;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Support\Stock\Ean;
+use App\Support\Stock\FilamentCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use RuntimeException;
@@ -115,6 +116,44 @@ class StockTest extends TestCase
         $component->call('adjust', $material->id, 50);
         $this->assertSame(0, $material->fresh()->stock_rolls);
         $this->assertSame(4, StockMovement::count());
+    }
+
+    public function test_catalog_finds_manufacturer_color_from_estonian_name(): void
+    {
+        $dark = FilamentCatalog::search('Bambu', 'PETG HF', 'tumehall');
+        $this->assertSame('Dark Gray', $dark[0]['color']);
+        $this->assertSame('#515151', $dark[0]['hex']);
+        $this->assertSame('Bambu Lab', $dark[0]['brand']);
+
+        $this->assertSame([], FilamentCatalog::search('', 'PLA', 'must'));
+        $this->assertNotEmpty(FilamentCatalog::search('esun', 'PLA+', 'valge'));
+    }
+
+    public function test_picking_manufacturer_color_fills_the_product(): void
+    {
+        $this->actingAs(User::factory()->create());
+
+        $component = Livewire::test('pages::materials.index')
+            ->call('create', '6975337037330')
+            ->set('brand', 'Bambu')
+            ->set('type', 'PETG')
+            ->set('line', 'HF')
+            ->set('color_name', 'must')
+            ->assertSee('Black');
+
+        $component->call('pickColor', 0)
+            ->assertSet('brand', 'Bambu Lab')
+            ->assertSet('line', 'HF')
+            ->assertSet('type', 'PETG')
+            ->assertSet('color_name', 'Black')
+            ->assertSet('color_hex', '#000000')
+            ->set('roll_price', '25')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $material = Material::where('ean', '6975337037330')->firstOrFail();
+        $this->assertSame('Bambu Lab HF PETG Black', $material->name);
+        $this->assertSame('#000000', $material->color_hex);
     }
 
     public function test_bad_and_duplicate_codes_are_refused(): void

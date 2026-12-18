@@ -16,6 +16,7 @@ use RuntimeException;
  * @property int $id
  * @property string $name
  * @property string|null $brand
+ * @property string|null $line
  * @property string|null $type
  * @property string|null $color_name
  * @property string|null $color_hex
@@ -29,7 +30,7 @@ use RuntimeException;
  * @property bool $is_active
  */
 #[Fillable([
-    'name', 'brand', 'type', 'color_name', 'color_hex', 'ean', 'description', 'slicer_filament',
+    'name', 'brand', 'line', 'type', 'color_name', 'color_hex', 'ean', 'description', 'slicer_filament',
     'price_per_kg', 'roll_grams', 'stock_rolls', 'out_of_stock', 'is_active',
 ])]
 class Material extends Model
@@ -112,10 +113,10 @@ class Material extends Model
         });
     }
 
-    /** Nimi tootjast, materjalist ja värvist, näiteks „Bambu PETG Basic must“. */
+    /** Nimi tootjast, sarjast, materjalist ja värvist, näiteks „Bambu Lab HF PETG Dark Gray“. */
     public function productName(): string
     {
-        $parts = array_filter([trim((string) $this->brand), trim((string) $this->type), trim((string) $this->color_name)]);
+        $parts = array_filter([trim((string) $this->brand), trim((string) $this->line), trim((string) $this->type), trim((string) $this->color_name)]);
 
         return mb_substr(implode(' ', $parts) ?: (string) $this->name, 0, 150);
     }

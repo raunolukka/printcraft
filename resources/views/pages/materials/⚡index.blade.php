@@ -5,6 +5,7 @@ use App\Models\StockMovement;
 use App\Support\Format;
 use App\Support\Slicer\Slicer;
 use App\Support\Stock\Ean;
+use App\Support\Stock\FilamentCatalog;
 use Flux\Flux;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -24,6 +25,7 @@ new #[Title('Ladu')] class extends Component {
 
     public string $name = '';
     public string $brand = '';
+    public string $line = '';
     public string $type = '';
     public string $color_name = '';
     public string $color_hex = '';
@@ -63,6 +65,41 @@ new #[Title('Ladu')] class extends Component {
     public function brands(): array
     {
         return Material::query()->whereNotNull('brand')->distinct()->orderBy('brand')->pluck('brand')->all();
+    }
+
+    /**
+     * Tootja värvid (SpoolmanDB): tootja + materjal + kirjutatud värv.
+     *
+     * @return list<array{brand: string, line: string, material: string, color: string, hex: string, grams: int|null}>
+     */
+    #[Computed]
+    public function colorOptions(): array
+    {
+        if (trim($this->brand) === '' || trim($this->type) === '') {
+            return [];
+        }
+
+        return FilamentCatalog::search($this->brand, trim($this->line.' '.$this->type), $this->color_name, 24);
+    }
+
+    /** Värv tootja nimekirjast: nimi, toon, sari ja rulli kaal tulevad tootjalt. */
+    public function pickColor(int $index): void
+    {
+        $option = $this->colorOptions[$index] ?? null;
+        if ($option === null) {
+            return;
+        }
+
+        $this->brand = $option['brand'];
+        $this->line = $option['line'];
+        $this->type = $option['material'];
+        $this->color_name = $option['color'];
+        $this->color_hex = $option['hex'];
+        if ($option['grams'] && ! $this->editingId) {
+            $this->roll_grams = (string) $option['grams'];
+        }
+
+        unset($this->colorOptions);
     }
 
     /**
@@ -123,6 +160,7 @@ new #[Title('Ladu')] class extends Component {
         $this->editingId = $material->id;
         $this->name = $material->name;
         $this->brand = (string) $material->brand;
+        $this->line = (string) $material->line;
         $this->type = (string) $material->type;
         $this->color_name = (string) $material->color_name;
         $this->color_hex = (string) $material->color_hex;
@@ -151,6 +189,7 @@ new #[Title('Ladu')] class extends Component {
 
         $data = $this->validate([
             'brand' => ['nullable', 'string', 'max:60'],
+            'line' => ['nullable', 'string', 'max:60'],
             'name' => $this->brand === ''
                 ? ['required', 'string', 'max:50', Rule::unique('materials', 'name')->ignore($this->editingId)]
                 : ['nullable'],
@@ -169,6 +208,7 @@ new #[Title('Ladu')] class extends Component {
             'color_hex.regex' => 'Vali värv värvivalijast.',
         ], [
             'brand' => 'tootja',
+            'line' => 'sari',
             'name' => 'nimi',
             'type' => 'materjal',
             'color_name' => 'värv',
@@ -180,6 +220,7 @@ new #[Title('Ladu')] class extends Component {
 
         $attributes = [
             'brand' => $data['brand'] ?: null,
+            'line' => $data['line'] ?: null,
             'type' => trim($data['type']),
             'color_name' => $data['color_name'] ?: null,
             'color_hex' => $data['color_hex'] ? strtolower($data['color_hex']) : null,
@@ -253,7 +294,7 @@ new #[Title('Ladu')] class extends Component {
     {
         $this->resetValidation();
         $this->reset([
-            'editingId', 'name', 'brand', 'type', 'color_name', 'color_hex', 'ean', 'roll_grams', 'roll_price',
+            'editingId', 'name', 'brand', 'line', 'type', 'color_name', 'color_hex', 'ean', 'roll_grams', 'roll_price',
             'initial_rolls', 'description', 'slicer_filament', 'is_active',
         ]);
     }
@@ -414,18 +455,52 @@ new #[Title('Ladu')] class extends Component {
                 @endif
             </div>
 
-            <div class="grid gap-4 sm:grid-cols-2">
-                <flux:input wire:model="brand" label="Tootja" placeholder="nt Bambu, eSun, Polymaker" list="material-brands" autocomplete="off" />
-                <flux:input wire:model="type" label="Materjal" placeholder="nt PETG" list="material-types" autocomplete="off" required />
-                <flux:input wire:model="color_name" label="Värv" placeholder="nt must" autocomplete="off" />
-                <flux:field>
-                    <flux:label>Värvitoon</flux:label>
-                    <div class="flex items-center gap-2">
+            <div class="grid gap-4 sm:grid-cols-3">
+                <flux:input wire:model.live.debounce.300ms="brand" label="Tootja" placeholder="nt Bambu, eSun" list="material-brands" autocomplete="off" />
+                <flux:input wire:model.live.debounce.300ms="type" label="Materjal" placeholder="nt PETG" list="material-types" autocomplete="off" required />
+                <flux:input wire:model.live.debounce.300ms="line" label="Sari" placeholder="nt Matte, HF" autocomplete="off" />
+            </div>
+
+            <div>
+                <div class="flex items-end gap-3">
+                    <flux:input wire:model.live.debounce.300ms="color_name" label="Värv" placeholder="kirjuta, nt must, tumehall, Jade" autocomplete="off" class="grow" />
+                    <span class="mb-2 inline-block size-8 shrink-0 rounded-full ring-1 ring-black/15 {{ $color_hex ? '' : 'border border-dashed border-pc-rule ring-0' }}" style="{{ $color_hex ? 'background-color: '.e($color_hex) : '' }}" title="{{ $color_hex ?: 'toon valimata' }}"></span>
+                </div>
+
+                @if ($this->colorOptions)
+                    <p class="mt-3 text-xs text-pc-muted">Vali tootja värv, siis tuleb toon tootja andmetest:</p>
+                    <div class="mt-1.5 grid max-h-56 gap-1 overflow-y-auto sm:grid-cols-2">
+                        @foreach ($this->colorOptions as $i => $option)
+                            <button
+                                type="button"
+                                wire:key="color-{{ $i }}-{{ $option['hex'] }}"
+                                wire:click="pickColor({{ $i }})"
+                                @class([
+                                    'flex min-h-11 items-center gap-2.5 rounded-lg border px-2.5 text-left text-sm',
+                                    'border-pc-700 bg-pc-canvas' => strcasecmp($option['color'], $color_name) === 0 && $option['hex'] === $color_hex,
+                                    'border-pc-rule hover:border-zinc-400' => ! (strcasecmp($option['color'], $color_name) === 0 && $option['hex'] === $color_hex),
+                                ])
+                            >
+                                <span class="inline-block size-6 shrink-0 rounded-full ring-1 ring-black/15" style="background-color: {{ $option['hex'] }}"></span>
+                                <span class="min-w-0">
+                                    <span class="block truncate text-black">{{ $option['color'] }}</span>
+                                    <span class="block truncate text-xs text-pc-muted">{{ trim($option['line'].' '.$option['material']) }}</span>
+                                </span>
+                            </button>
+                        @endforeach
+                    </div>
+                @elseif (trim($brand) !== '' && trim($type) !== '')
+                    <p class="mt-2 text-xs text-pc-muted">Tootja nimekirjas sobivat värvi ei leitud. Vali toon käsitsi.</p>
+                @endif
+
+                <details class="mt-2 text-sm" @if ($color_hex && ! $this->colorOptions) open @endif>
+                    <summary class="cursor-pointer text-pc-muted">Vali toon käsitsi</summary>
+                    <div class="mt-2 flex items-center gap-2">
                         <input type="color" wire:model="color_hex" class="h-10 w-14 cursor-pointer rounded-md border border-pc-rule bg-white p-1" aria-label="Värvitoon">
-                        <span class="text-xs text-pc-muted">kalkulaatori ja 3MF-i värvi sobitamiseks</span>
+                        <span class="text-xs text-pc-muted">ainult siis, kui tootja nimekirjas värvi pole</span>
                     </div>
                     <flux:error name="color_hex" />
-                </flux:field>
+                </details>
             </div>
 
             @if ($brand === '')
