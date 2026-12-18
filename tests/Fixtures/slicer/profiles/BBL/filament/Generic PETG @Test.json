@@ -1,0 +1,11 @@
+{
+    "type": "filament",
+    "name": "Generic PETG @Test",
+    "inherits": "fdm_filament_pet",
+    "from": "system",
+    "instantiation": "true",
+    "filament_id": "GFG99",
+    "compatible_printers": [
+        "Test Printer 0.4 nozzle"
+    ]
+}

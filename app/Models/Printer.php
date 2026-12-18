@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $id
  * @property string $name
  * @property string|null $model
+ * @property string|null $slicer_engine
  * @property string|null $slicer_profile
  * @property string|null $purchase_price
  * @property string $extra_costs
@@ -25,7 +26,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property bool $is_active
  */
 #[Fillable([
-    'name', 'model', 'slicer_profile', 'purchase_price', 'extra_costs', 'annual_maintenance', 'lifetime_years',
+    'name', 'model', 'slicer_engine', 'slicer_profile', 'purchase_price', 'extra_costs', 'annual_maintenance', 'lifetime_years',
     'utilization_percent', 'power_watts', 'build_x', 'build_y', 'build_z', 'notes', 'is_active',
 ])]
 class Printer extends Model
@@ -72,5 +73,17 @@ class Printer extends Model
         }
 
         return "{$this->build_x} × {$this->build_y} × {$this->build_z}";
+    }
+
+    /**
+     * Slicer, millega selle printeri mudeleid slice'itakse (null, kui profiili pole määratud).
+     */
+    public function slicer(): ?\App\Support\Slicer\Slicer
+    {
+        if (! $this->slicer_profile) {
+            return null;
+        }
+
+        return \App\Support\Slicer\Slicer::make($this->slicer_engine ?: \App\Support\Slicer\Slicer::BAMBU);
     }
 }

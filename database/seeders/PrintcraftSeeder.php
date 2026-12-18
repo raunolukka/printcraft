@@ -49,9 +49,12 @@ class PrintcraftSeeder extends Seeder
                 ['name' => $printer['name']],
                 [
                     'model' => $printer['model'],
-                    'slicer_profile' => in_array($printer['model'], ['H2D', 'H2S', 'P1S', 'P2S', 'P3C'], true)
-                        ? "Bambu Lab {$printer['model']} 0.4 nozzle"
-                        : null,
+                    'slicer_engine' => in_array($printer['model'], ['K2 Plus', 'SV08 Max'], true) ? 'orca' : 'bambu',
+                    'slicer_profile' => match ($printer['model']) {
+                        'K2 Plus' => 'Creality K2 Plus 0.4 nozzle',
+                        'SV08 Max' => 'Sovol SV08 MAX 0.4 nozzle',
+                        default => "Bambu Lab {$printer['model']} 0.4 nozzle",
+                    },
                     'build_x' => $printer['build'][0],
                     'build_y' => $printer['build'][1],
                     'build_z' => $printer['build'][2],

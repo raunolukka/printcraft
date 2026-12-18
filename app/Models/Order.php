@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\DB;
  * @property DeliveryMethod|null $delivery_method
  * @property Carbon $received_at
  * @property Carbon|null $answered_at
+ * @property Carbon|null $completed_at
  * @property string|null $invoice_number
  * @property Carbon|null $invoice_date
  * @property PaymentStatus $payment_status
@@ -33,7 +34,7 @@ use Illuminate\Support\Facades\DB;
  */
 #[Fillable([
     'number', 'customer_id', 'title', 'description', 'source', 'status', 'due_date', 'delivery_method',
-    'received_at', 'answered_at', 'invoice_number', 'invoice_date', 'payment_status', 'notes',
+    'received_at', 'answered_at', 'completed_at', 'invoice_number', 'invoice_date', 'payment_status', 'notes',
 ])]
 class Order extends Model
 {
@@ -54,8 +55,26 @@ class Order extends Model
             'due_date' => 'date',
             'received_at' => 'datetime',
             'answered_at' => 'datetime',
+            'completed_at' => 'datetime',
             'invoice_date' => 'date',
         ];
+    }
+
+    protected static function booted(): void
+    {
+        // Valmimise aeg pannakse ise, kui töö jõuab „Valmis“ või „Üle antud“ staatusesse
+        static::saving(function (Order $order) {
+            if (! $order->isDirty('status')) {
+                return;
+            }
+
+            $done = in_array($order->status, [OrderStatus::Ready, OrderStatus::Delivered], true);
+            if ($done && $order->completed_at === null) {
+                $order->completed_at = now();
+            } elseif (! $done && $order->status !== OrderStatus::Cancelled) {
+                $order->completed_at = null;
+            }
+        });
     }
 
     /**

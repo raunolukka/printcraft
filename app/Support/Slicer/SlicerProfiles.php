@@ -5,13 +5,15 @@ namespace App\Support\Slicer;
 use RuntimeException;
 
 /**
- * Bambu Studio süsteemiprofiilid (resources/profiles/BBL).
+ * Ühe tootja süsteemiprofiilid Bambu Studio või OrcaSlicer'i kaustas
+ * (näiteks resources/profiles/BBL või resources/profiles/Creality).
  *
- * Profiilid pärivad üksteiselt ("inherits"), printeri G-koodid on eraldi
+ * Profiilid pärivad üksteiselt ("inherits"), printeri G-koodid võivad olla eraldi
  * "<printer> template <võti>" failides. Siin pannakse need kokku täielikuks profiiliks,
- * nagu Bambu Studio seda ise teeb.
+ * nagu programm seda ise teeb. OrcaSlicer'i tootjad pärivad osa filamente ühisest
+ * OrcaFilamentLibrary kaustast, see antakse kaasa $libraries kaudu.
  */
-class BambuProfiles
+class SlicerProfiles
 {
     private const TYPES = ['machine', 'process', 'filament'];
 
@@ -24,30 +26,13 @@ class BambuProfiles
     /** @var array<string, list<array{name: string, compatible: list<string>}>> */
     private array $instantiable = [];
 
-    public function __construct(private readonly string $dir) {}
-
-    public static function fromConfig(): self
-    {
-        $dir = config('printcraft.slicer.profiles');
-
-        // Bambu Studio uuendab profiile ise ja hoiab uusimaid kasutaja AppData kaustas.
-        // Kasutame neid, et tulemus oleks sama mis programmi aknas.
-        if (! $dir && PHP_OS_FAMILY === 'Windows') {
-            foreach ([getenv('APPDATA'), getenv('USERPROFILE') ? getenv('USERPROFILE').'\\AppData\\Roaming' : null] as $base) {
-                if ($base && is_file($base.'\\BambuStudio\\system\\BBL.json')) {
-                    $dir = $base.'\\BambuStudio\\system\\BBL';
-                    break;
-                }
-            }
-        }
-
-        if (! $dir) {
-            $dir = dirname((string) config('printcraft.slicer.bambu_studio')).DIRECTORY_SEPARATOR
-                .'resources'.DIRECTORY_SEPARATOR.'profiles'.DIRECTORY_SEPARATOR.'BBL';
-        }
-
-        return new self($dir);
-    }
+    /**
+     * @param  list<SlicerProfiles>  $libraries  kaustad, kust otsitakse puuduvaid päritud profiile
+     */
+    public function __construct(
+        private readonly string $dir,
+        private readonly array $libraries = [],
+    ) {}
 
     public function dir(): string
     {
@@ -80,6 +65,14 @@ class BambuProfiles
      */
     public function resolve(string $type, string $name): array
     {
+        if (! $this->has($type, $name)) {
+            foreach ($this->libraries as $library) {
+                if ($library->available() && $library->has($type, $name)) {
+                    return $library->resolve($type, $name);
+                }
+            }
+        }
+
         $preset = $this->load($type, $name);
         $parent = $preset['inherits'] ?? '';
         $resolved = $parent !== '' ? $this->resolve($type, $parent) : [];
@@ -254,12 +247,12 @@ class BambuProfiles
 
         $relative = $this->paths()[$type][$name] ?? null;
         if ($relative === null) {
-            throw new RuntimeException("Bambu profiili ei leitud: {$type} \"{$name}\"");
+            throw new RuntimeException("Profiili ei leitud: {$type} \"{$name}\"");
         }
 
         $data = json_decode((string) file_get_contents($this->dir.DIRECTORY_SEPARATOR.$relative), true);
         if (! is_array($data)) {
-            throw new RuntimeException("Bambu profiili ei saanud lugeda: {$relative}");
+            throw new RuntimeException("Profiili ei saanud lugeda: {$relative}");
         }
 
         return $this->loaded[$key] = $data;
@@ -275,7 +268,7 @@ class BambuProfiles
         }
 
         if (! $this->available()) {
-            throw new RuntimeException("Bambu Studio profiile ei leitud kaustast {$this->dir}");
+            throw new RuntimeException("Profiile ei leitud kaustast {$this->dir}");
         }
 
         $index = json_decode((string) file_get_contents($this->indexFile()), true);
@@ -296,12 +289,12 @@ class BambuProfiles
 
     private function cacheFile(string $type): ?string
     {
-        if (! function_exists('storage_path') || ! $this->available()) {
+        if (! function_exists('storage_path') || ! function_exists('app') || ! app()->bound('path.storage') || ! $this->available()) {
             return null;
         }
 
         $key = md5($this->dir.'|'.filemtime($this->indexFile()).'|'.$this->version());
 
-        return storage_path("framework/cache/bambu/{$key}-{$type}.json");
+        return storage_path("framework/cache/slicer/{$key}-{$type}.json");
     }
 }

@@ -7,8 +7,7 @@ use App\Models\PricingSetting;
 use App\Models\Printer;
 use App\Support\Format;
 use App\Support\Pricing\PriceCalculator;
-use App\Support\Slicer\BambuProfiles;
-use App\Support\Slicer\BambuSlicer;
+use App\Support\Slicer\Slicer;
 use App\Support\Slicer\SliceOptions;
 use App\Support\Slicer\SlicerException;
 use App\Support\ThreeMf\SliceInfo;
@@ -199,30 +198,25 @@ new #[Title('Kalkulaator')] class extends Component {
     }
 
     /**
-     * Brauser loeb 3MF-ist viilutamise andmed ja saadab need siia (vt resources/js/threemf.js).
+     * Valitud printeri slicer (Bambu Studio või OrcaSlicer), kui see on paigaldatud ja tunneb printerit.
      */
     #[Computed]
-    public function slicerProfiles(): ?BambuProfiles
+    public function printerSlicer(): ?Slicer
     {
-        $profiles = BambuProfiles::fromConfig();
+        $slicer = $this->printer?->slicer();
 
-        return $profiles->available() ? $profiles : null;
+        return $slicer && $slicer->available() && $slicer->profilesFor($this->printer->slicer_profile) ? $slicer : null;
     }
 
     /**
-     * Valitud printeri Bambu protsessiprofiilid (kiht ja kvaliteet).
+     * Valitud printeri protsessiprofiilid (kiht ja kvaliteet).
      *
      * @return list<string>
      */
     #[Computed]
     public function processProfiles(): array
     {
-        $machine = $this->printer?->slicer_profile;
-        if (! $machine || ! $this->slicerProfiles?->has('machine', $machine)) {
-            return [];
-        }
-
-        return $this->slicerProfiles->processesFor($machine);
+        return $this->printerSlicer?->processesFor($this->printer->slicer_profile) ?? [];
     }
 
     /** Printeri vahetamisel vali sama kihi ja kvaliteediga profiil uuelt printerilt. */
@@ -322,9 +316,8 @@ new #[Title('Kalkulaator')] class extends Component {
 
         $problem = match (true) {
             $printer === null => 'Vali printer.',
-            ! $printer->slicer_profile => "Printeril {$printer->name} pole Bambu Studio profiili. Slice'imine töötab praegu Bambu printeritega.",
+            ! $printer->slicer_profile => "Printeril {$printer->name} pole slicer'i profiili. Lisa see printerite lehel.",
             $material === null => 'Vali esimesele filamendireale materjal.',
-            ! $material->slicer_filament => "Materjalil {$material->name} pole Bambu filamendiprofiili. Lisa see materjalide lehel.",
             default => null,
         };
         if ($problem) {
@@ -357,17 +350,17 @@ new #[Title('Kalkulaator')] class extends Component {
         }
 
         $options = SliceOptions::fromArray($this->slicing);
-        $slicer = BambuSlicer::fromConfig();
+        $slicer = $printer->slicer();
 
         if (! $slicer->available()) {
-            $this->addError('slicing', 'Bambu Studiot ei leitud. Kontrolli seadeid käsuga php artisan printcraft:slicer.');
+            $this->addError('slicing', "{$slicer->name()} programmi ei leitud. Kontrolli seadeid käsuga php artisan printcraft:slicer.");
 
             return false;
         }
 
         try {
-            $names = $slicer->presets($printer->slicer_profile, $material->slicer_filament, $options)['names'];
-            $result = $slicer->slice($models, $printer->slicer_profile, $material->slicer_filament, $options);
+            $names = $slicer->presets($printer->slicer_profile, $material->slicerFilaments(), $options)['names'];
+            $result = $slicer->slice($models, $printer->slicer_profile, $material->slicerFilaments(), $options);
         } catch (SlicerException $e) {
             $this->addError('slicing', $e->getMessage());
 
@@ -391,7 +384,13 @@ new #[Title('Kalkulaator')] class extends Component {
             'color' => '',
         ]];
         $this->import = null;
-        $this->slice_result = [...$result->toArray(), 'profiles' => $names, 'options' => $options->toArray()];
+        $this->slice_result = [
+            ...$result->toArray(),
+            'objects' => $result->objects() ?: (int) $this->quantity,
+            'engine' => $slicer->name(),
+            'profiles' => $names,
+            'options' => $options->toArray(),
+        ];
 
         if ($this->item_name === '') {
             $this->item_name = mb_substr(preg_replace('/[_\s]+/', ' ', $this->slice_models[0]['name']), 0, 200);
@@ -737,7 +736,7 @@ new #[Title('Kalkulaator')] class extends Component {
             {{-- Kliendi mudel: 3D-vaade, asend ja slice'imine serveris --}}
             @php
                 $volumes = $this->printers->mapWithKeys(fn ($p) => [$p->id => [(int) ($p->build_x ?: 256), (int) ($p->build_y ?: 256), (int) ($p->build_z ?: 256)]]);
-                $canSlice = $this->printer?->slicer_profile && $this->slicerProfiles;
+                $canSlice = (bool) $this->printerSlicer;
             @endphp
             <div class="p-5" x-data="modelSlicer({ volumes: @js($volumes), stored: @js($this->storedModels()) })">
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -818,10 +817,10 @@ new #[Title('Kalkulaator')] class extends Component {
                 <div x-show="hasModels" x-cloak class="mt-5 space-y-4 border-t border-pc-rule/70 pt-4">
                     <h3 class="font-heading text-sm font-semibold text-black">Slice'imise seaded</h3>
 
-                    @if (! $this->slicerProfiles)
-                        <p class="text-sm text-amber-800">Bambu Studio profiile ei leitud. Kontrolli seadeid käsuga <code>php artisan printcraft:slicer</code>.</p>
-                    @elseif (! $this->printer?->slicer_profile)
-                        <p class="text-sm text-amber-800">Printeril {{ $this->printer?->name }} pole Bambu Studio profiili. Vali allpool Bambu printer.</p>
+                    @if (! $this->printer?->slicer_profile)
+                        <p class="text-sm text-amber-800">Printeril {{ $this->printer?->name }} pole slicer'i profiili. Lisa see printerite lehel või vali teine printer.</p>
+                    @elseif (! $this->printerSlicer)
+                        <p class="text-sm text-amber-800">{{ \App\Support\Slicer\Slicer::ENGINES[$this->printer->slicer_engine ?: 'bambu'] ?? 'Slicer' }} programmi või profiili „{{ $this->printer->slicer_profile }}“ ei leitud. Kontrolli seadeid käsuga <code>php artisan printcraft:slicer</code>.</p>
                     @endif
 
                     <div class="grid gap-4 sm:grid-cols-3 2xl:grid-cols-7">
@@ -880,7 +879,7 @@ new #[Title('Kalkulaator')] class extends Component {
                                 {{ $slice_result['plates'] }} {{ $slice_result['plates'] === 1 ? 'plaat' : 'plaati' }},
                                 {{ $slice_result['objects'] }} detaili{{ $slice_result['support'] ? ', tugedega' : '' }}
                             </p>
-                            <p class="mt-1 text-xs text-pc-muted">Profiilid {{ $slice_result['profiles']['process'] ?? '' }} ja {{ $slice_result['profiles']['filament'] ?? '' }}. Aeg, kaal ja kogus on kantud allpool kalkulaatorisse.</p>
+                            <p class="mt-1 text-xs text-pc-muted">{{ $slice_result['engine'] ?? 'Bambu Studio' }}: {{ $slice_result['profiles']['process'] ?? '' }} ja {{ $slice_result['profiles']['filament'] ?? '' }}. Aeg, kaal ja kogus on kantud allpool kalkulaatorisse.</p>
                         </div>
                     @endif
                 </div>

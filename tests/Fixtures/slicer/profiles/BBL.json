@@ -49,6 +49,10 @@
         {
             "name": "Generic PLA @Other",
             "sub_path": "filament/Generic PLA @Other.json"
+        },
+        {
+            "name": "Generic PETG @Test",
+            "sub_path": "filament/Generic PETG @Test.json"
         }
     ]
 }

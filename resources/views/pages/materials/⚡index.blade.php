@@ -1,7 +1,7 @@
 <?php
 
 use App\Models\Material;
-use App\Support\Slicer\BambuProfiles;
+use App\Support\Slicer\Slicer;
 use Flux\Flux;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -32,9 +32,7 @@ new #[Title('Materjalid')] class extends Component {
     #[Computed]
     public function slicerFilaments(): array
     {
-        $profiles = BambuProfiles::fromConfig();
-
-        return $profiles->available() ? $profiles->filamentBases() : [];
+        return Slicer::make(Slicer::BAMBU)->filamentBases();
     }
 
     public function create(): void
@@ -196,7 +194,7 @@ new #[Title('Materjalid')] class extends Component {
             <flux:input wire:model="description" label="Kasutusala" placeholder="nt välistingimused, autod" />
 
             @if ($this->slicerFilaments)
-                <flux:select wire:model="slicer_filament" label="Bambu filament" description="Selle profiiliga slice'ib server kliendi mudeleid.">
+                <flux:select wire:model="slicer_filament" label="Bambu filament" description="Selle profiiliga slice'ib server Bambu printeritel. Creality ja Sovol kasutavad OrcaSlicer'i profiili „Generic {{ $name ?: 'nimi' }}“.">
                     <flux:select.option value="">Puudub</flux:select.option>
                     @foreach ($this->slicerFilaments as $filament)
                         <flux:select.option :value="$filament">{{ $filament }}</flux:select.option>

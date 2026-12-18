@@ -6,9 +6,9 @@ use App\Models\Material;
 use App\Models\PricingSetting;
 use App\Models\Printer;
 use App\Models\User;
-use App\Support\Slicer\BambuProfiles;
-use App\Support\Slicer\BambuSlicer;
+use App\Support\Slicer\GcodeStats;
 use App\Support\Slicer\SliceOptions;
+use App\Support\Slicer\Slicer;
 use App\Support\Slicer\SlicerException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -36,6 +36,10 @@ class SlicerTest extends TestCase
             'printcraft.slicer.profiles' => base_path('tests/Fixtures/slicer/profiles/BBL'),
             // Programmi asemel suvaline olemasolev fail: käivitamine on testides võltsitud
             'printcraft.slicer.bambu_studio' => base_path('artisan'),
+            // OrcaSlicer: sama proovikaust ühe „tootjana“
+            'printcraft.slicer.orca_slicer' => base_path('artisan'),
+            'printcraft.slicer.orca_profiles' => base_path('tests/Fixtures/slicer/profiles'),
+            'printcraft.slicer.orca_vendors' => ['BBL'],
         ]);
     }
 
@@ -67,7 +71,7 @@ class SlicerTest extends TestCase
 
     public function test_profiles_resolve_inheritance_and_templates(): void
     {
-        $profiles = BambuProfiles::fromConfig();
+        $profiles = Slicer::make()->profileSets()[0];
 
         $this->assertTrue($profiles->available());
         $this->assertSame([self::MACHINE], $profiles->machines());
@@ -83,7 +87,7 @@ class SlicerTest extends TestCase
 
         $this->assertSame('Bambu PETG Basic @Test', $profiles->filamentFor(self::MACHINE, 'Bambu PETG Basic'));
         $this->assertNull($profiles->filamentFor(self::MACHINE, 'Generic PLA'));
-        $this->assertSame(['Bambu PETG Basic', 'Generic PLA'], $profiles->filamentBases());
+        $this->assertSame(['Bambu PETG Basic', 'Generic PETG', 'Generic PLA'], $profiles->filamentBases());
     }
 
     public function test_options_become_process_overrides(): void
@@ -112,7 +116,7 @@ class SlicerTest extends TestCase
     {
         $this->fakeSlicer(fn () => 'result_success.json');
 
-        $result = BambuSlicer::fromConfig()->slice(
+        $result = Slicer::make()->slice(
             [['path' => base_path('tests/Fixtures/slicer/cube.stl'), 'copies' => 2]],
             self::MACHINE,
             'Bambu PETG Basic',
@@ -146,7 +150,7 @@ class SlicerTest extends TestCase
         // Kuni 3 koopiat mahub plaadile, rohkem ei mahu
         $this->fakeSlicer(fn (int $copies) => $copies > 3 ? 'result_too_big.json' : 'result_success.json');
 
-        $result = BambuSlicer::fromConfig()->slice(
+        $result = Slicer::make()->slice(
             [['path' => base_path('tests/Fixtures/slicer/cube.stl'), 'copies' => 7]],
             self::MACHINE,
             'Bambu PETG Basic',
@@ -165,7 +169,7 @@ class SlicerTest extends TestCase
         $this->expectException(SlicerException::class);
         $this->expectExceptionMessage('ei mahu');
 
-        BambuSlicer::fromConfig()->slice(
+        Slicer::make()->slice(
             [['path' => base_path('tests/Fixtures/slicer/cube.stl'), 'copies' => 1]],
             self::MACHINE,
             'Bambu PETG Basic',
@@ -175,7 +179,7 @@ class SlicerTest extends TestCase
 
     public function test_chosen_process_profile_is_used_when_it_fits_the_printer(): void
     {
-        $slicer = BambuSlicer::fromConfig();
+        $slicer = Slicer::make();
 
         $names = $slicer->presets(self::MACHINE, 'Bambu PETG Basic', SliceOptions::fromArray(['process' => '0.16mm High Quality @Test']))['names'];
         $this->assertSame('0.16mm High Quality @Test', $names['process']);
@@ -185,12 +189,64 @@ class SlicerTest extends TestCase
         $this->assertSame('0.20mm Standard @Test', $names['process']);
     }
 
+    public function test_orca_reads_time_and_weight_from_gcode(): void
+    {
+        $gcode = "; HEADER_BLOCK_START\n; estimated printing time (normal mode) = 1d 2h 3m 4s\n; HEADER_BLOCK_END\nG28\n; total filament used [g] = 123.45\n";
+        Process::fake(function (PendingProcess $process) use ($gcode) {
+            $dir = $process->command[array_search('--outputdir', $process->command, true) + 1];
+            file_put_contents($dir.'/plate_1.gcode', $gcode);
+
+            return Process::result();
+        });
+
+        $result = Slicer::make(Slicer::ORCA)->slice(
+            [['path' => base_path('tests/Fixtures/slicer/cube.stl'), 'copies' => 1]],
+            self::MACHINE,
+            ['', 'Generic PETG'],
+            new SliceOptions,
+        );
+
+        $this->assertSame(123.45, $result->grams());
+        $this->assertSame(93784.0, $result->seconds());
+        $this->assertSame(1, $result->plateCount());
+    }
+
+    public function test_windows_exit_code_for_does_not_fit_is_understood(): void
+    {
+        // Windows annab -50 väljumiskoodina 4294967246; result.json-it OrcaSlicer Windowsis ei kirjuta
+        Process::fake(fn () => Process::result(exitCode: 4294967246));
+
+        $this->expectException(SlicerException::class);
+        $this->expectExceptionMessage('ei mahu');
+
+        Slicer::make(Slicer::ORCA)->slice([['path' => base_path('tests/Fixtures/slicer/cube.stl'), 'copies' => 1]], self::MACHINE, 'Generic PETG', new SliceOptions);
+    }
+
+    public function test_gcode_stats_formats(): void
+    {
+        $this->assertSame(['seconds' => 13622.0, 'grams' => 96.91], GcodeStats::fromText("; model printing time: 3h 40m 1s; total estimated time: 3h 47m 2s\n; total filament weight [g] : 96.91\n"));
+        $this->assertSame(['seconds' => 62.0, 'grams' => 3.5], GcodeStats::fromText("; estimated printing time (normal mode) = 1m 2s\n; filament used [g] = 1.25, 2.25\n"));
+        $this->assertNull(GcodeStats::fromText('G28'));
+    }
+
+    public function test_material_falls_back_to_generic_profile(): void
+    {
+        $material = new Material(['name' => 'PETG']);
+        $this->assertSame(['Generic PETG'], $material->slicerFilaments());
+
+        $material->slicer_filament = 'Bambu PETG Matte';
+        $this->assertSame(['Bambu PETG Matte', 'Generic PETG'], $material->slicerFilaments());
+
+        // Esimest pole printerile olemas: võetakse järgmine
+        $this->assertSame('Generic PETG @Test', Slicer::make()->filamentFor(self::MACHINE, ['Bambu PETG Matte', 'Generic PETG']));
+    }
+
     public function test_unknown_filament_is_reported(): void
     {
         $this->expectException(SlicerException::class);
         $this->expectExceptionMessage('Generic PLA');
 
-        BambuSlicer::fromConfig()->presets(self::MACHINE, 'Generic PLA', new SliceOptions);
+        Slicer::make()->presets(self::MACHINE, 'Generic PLA', new SliceOptions);
     }
 
     public function test_calculator_slices_uploaded_model(): void
@@ -200,7 +256,7 @@ class SlicerTest extends TestCase
         $this->actingAs(User::factory()->create());
 
         PricingSetting::current()->update(['labor_rate' => 35, 'setup_minutes' => 5]);
-        $printer = Printer::create(['name' => 'Test', 'slicer_profile' => self::MACHINE, 'purchase_price' => 2000, 'lifetime_years' => 3, 'utilization_percent' => 50, 'power_watts' => 200]);
+        $printer = Printer::create(['name' => 'Test', 'slicer_engine' => 'bambu', 'slicer_profile' => self::MACHINE, 'purchase_price' => 2000, 'lifetime_years' => 3, 'utilization_percent' => 50, 'power_watts' => 200]);
         $material = Material::create(['name' => 'PETG', 'price_per_kg' => 25, 'slicer_filament' => 'Bambu PETG Basic']);
 
         $component = Livewire::test('pages::calculator.index')

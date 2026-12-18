@@ -34,4 +34,18 @@ class Material extends Model
     {
         $query->where('is_active', true);
     }
+
+    /**
+     * Filamendiprofiilid eelistuse järjekorras: määratud profiil, siis „Generic <nimi>“
+     * (OrcaSlicer'i Creality ja Sovoli profiilides on üldised filamendid).
+     *
+     * @return list<string>
+     */
+    public function slicerFilaments(): array
+    {
+        return array_values(array_unique(array_filter([
+            $this->slicer_filament,
+            'Generic '.$this->name,
+        ])));
+    }
 }
