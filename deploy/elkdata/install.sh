@@ -37,7 +37,7 @@ say "1/8 Kontrollin PHP-d ja tööriistu"
     || { echo "Vaja on PHP 8.4.1 või uuemat, $PHP_BIN on $("$PHP_BIN" -r 'echo PHP_VERSION;')."; exit 1; }
 "$PHP_BIN" -v | head -1
 command -v git >/dev/null || { echo "git puudub"; exit 1; }
-case "$(realpath -m "$APP_DIR")/" in
+case "$APP_DIR/" in
     */htdocs/*) echo "Rakenduse kaust $APP_DIR on veebikausta sees. Vali kaust väljaspool htdocs-i."; exit 1 ;;
 esac
 
@@ -113,13 +113,12 @@ composer install --no-dev --optimize-autoloader --no-interaction
 grep -q '^APP_KEY=base64' .env || "$PHP_BIN" artisan key:generate --force
 
 say "6/8 Kujundus (CSS ja JavaScript)"
-if command -v npm >/dev/null; then
-    npm ci --no-audit --no-fund
-    npm run build
-    rm -rf node_modules   # ehitamiseks vaja, serveris ruumi ei raiska
-else
-    echo "npm puudub. Ehita oma arvutis (npm run build) ja kopeeri kaust public\\build serverisse."
-fi
+# Server on FreeBSD, kus ehitustööriist (vite-plus) ei tööta. Kujunduse ehitab uuenda.bat sinu arvutis
+# ja kaust public/build tuleb GitHubist koos koodiga.
+rm -rf node_modules
+[ -f public/build/manifest.json ] || { echo "public/build puudub. Käivita oma arvutis uuenda.bat ja proovi uuesti."; exit 1; }
+echo "Kujundus on olemas (public/build)."
+
 
 say "7/8 Andmebaas"
 "$PHP_BIN" artisan migrate --force

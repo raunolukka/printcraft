@@ -31,7 +31,7 @@ bash install.sh
 
 Skript teeb GitHubi jaoks lugemisvõtme ja näitab seda. Lisa võti GitHubis:
 **raunolukka/printcraft → Settings → Deploy keys → Add deploy key** (kirjutamisõigust ära anna) ja vajuta serveris Enter.
-Edasi küsib skript andmebaasi parooli, paigaldab paketid, ehitab kujunduse, teeb tabelid ja suunab
+Edasi küsib skript andmebaasi parooli, paigaldab paketid, teeb tabelid ja suunab
 app.printcraft.ee rakendusele. Lõpuks loo kasutajad:
 
 ```bash
@@ -50,5 +50,5 @@ bash ~/printcraft/deploy/elkdata/update.sh
 
 - Vead: `~/printcraft/storage/logs/laravel.log`
 - app.printcraft.ee annab 403: server ei järgi linki. Saada väljund `ls -la /www/apache/domains/www.printcraft.ee/htdocs` Claude'ile.
-- `npm` ei tööta serveris: ehita arvutis `npm run build` ja kopeeri `public\build`:
-  `scp -P 1022 -r public\build vhost140541ssh@printcraft.ee:printcraft/public/`
+- Server on FreeBSD: kujunduse ehitustööriist seal ei tööta. Seepärast ehitab `uuenda.bat` kujunduse sinu arvutis
+  ja kaust `public/build` on GitHubis koos koodiga. Serveris npm-i ei kasutata.

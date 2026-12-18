@@ -16,11 +16,7 @@ trap '"$PHP_BIN" artisan up' EXIT
 
 git pull --ff-only
 "$PHP_BIN" "$COMPOSER_PHAR" install --no-dev --optimize-autoloader --no-interaction
-if command -v npm >/dev/null; then
-    npm ci --no-audit --no-fund
-    npm run build
-    rm -rf node_modules
-fi
+# Kujundus (public/build) tuleb GitHubist, ehitatud sinu arvutis uuenda.bat-iga
 "$PHP_BIN" artisan migrate --force
 "$PHP_BIN" artisan optimize:clear
 "$PHP_BIN" artisan optimize

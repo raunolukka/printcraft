@@ -1,0 +1,134 @@
+{
+  "_fonts-DlVm12YB.css": {
+    "file": "assets/fonts-DlVm12YB.css",
+    "src": "_fonts-DlVm12YB.css"
+  },
+  "_montserrat-500-normal-DRFEGfly.woff2": {
+    "file": "assets/montserrat-500-normal-DRFEGfly.woff2",
+    "src": "_montserrat-500-normal-DRFEGfly.woff2"
+  },
+  "_montserrat-500-normal-Dok2oTci.woff": {
+    "file": "assets/montserrat-500-normal-Dok2oTci.woff",
+    "src": "_montserrat-500-normal-Dok2oTci.woff"
+  },
+  "_montserrat-600-normal-CdhFl4lI.woff": {
+    "file": "assets/montserrat-600-normal-CdhFl4lI.woff",
+    "src": "_montserrat-600-normal-CdhFl4lI.woff"
+  },
+  "_montserrat-600-normal-UVxSCcoG.woff2": {
+    "file": "assets/montserrat-600-normal-UVxSCcoG.woff2",
+    "src": "_montserrat-600-normal-UVxSCcoG.woff2"
+  },
+  "_montserrat-700-normal-BWkrl476.woff": {
+    "file": "assets/montserrat-700-normal-BWkrl476.woff",
+    "src": "_montserrat-700-normal-BWkrl476.woff"
+  },
+  "_montserrat-700-normal-BdjcYUrC.woff2": {
+    "file": "assets/montserrat-700-normal-BdjcYUrC.woff2",
+    "src": "_montserrat-700-normal-BdjcYUrC.woff2"
+  },
+  "_roboto-400-normal-BqEyEoaF.woff2": {
+    "file": "assets/roboto-400-normal-BqEyEoaF.woff2",
+    "src": "_roboto-400-normal-BqEyEoaF.woff2"
+  },
+  "_roboto-400-normal-D27F5sTu.woff": {
+    "file": "assets/roboto-400-normal-D27F5sTu.woff",
+    "src": "_roboto-400-normal-D27F5sTu.woff"
+  },
+  "_roboto-500-normal-7RbcRiD8.woff2": {
+    "file": "assets/roboto-500-normal-7RbcRiD8.woff2",
+    "src": "_roboto-500-normal-7RbcRiD8.woff2"
+  },
+  "_roboto-500-normal-fsTFPL3E.woff": {
+    "file": "assets/roboto-500-normal-fsTFPL3E.woff",
+    "src": "_roboto-500-normal-fsTFPL3E.woff"
+  },
+  "_roboto-700-normal-BZpUvMxY.woff2": {
+    "file": "assets/roboto-700-normal-BZpUvMxY.woff2",
+    "src": "_roboto-700-normal-BZpUvMxY.woff2"
+  },
+  "_roboto-700-normal-YuyVweIx.woff": {
+    "file": "assets/roboto-700-normal-YuyVweIx.woff",
+    "src": "_roboto-700-normal-YuyVweIx.woff"
+  },
+  "node_modules/three/build/three.module.js": {
+    "file": "assets/three.module-CeVBJVoU.js",
+    "name": "three.module",
+    "src": "node_modules/three/build/three.module.js",
+    "isDynamicEntry": true
+  },
+  "node_modules/three/examples/jsm/controls/OrbitControls.js": {
+    "file": "assets/OrbitControls-DVf70a7w.js",
+    "name": "OrbitControls",
+    "src": "node_modules/three/examples/jsm/controls/OrbitControls.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "node_modules/three/build/three.module.js"
+    ]
+  },
+  "node_modules/three/examples/jsm/exporters/STLExporter.js": {
+    "file": "assets/STLExporter-YENe4PsI.js",
+    "name": "STLExporter",
+    "src": "node_modules/three/examples/jsm/exporters/STLExporter.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "node_modules/three/build/three.module.js"
+    ]
+  },
+  "node_modules/three/examples/jsm/loaders/3MFLoader.js": {
+    "file": "assets/3MFLoader-BMcCL0ur.js",
+    "name": "3MFLoader",
+    "src": "node_modules/three/examples/jsm/loaders/3MFLoader.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "node_modules/three/build/three.module.js"
+    ]
+  },
+  "node_modules/three/examples/jsm/loaders/OBJLoader.js": {
+    "file": "assets/OBJLoader-DwcWgoiX.js",
+    "name": "OBJLoader",
+    "src": "node_modules/three/examples/jsm/loaders/OBJLoader.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "node_modules/three/build/three.module.js"
+    ]
+  },
+  "node_modules/three/examples/jsm/loaders/STLLoader.js": {
+    "file": "assets/STLLoader-ypKZTGA6.js",
+    "name": "STLLoader",
+    "src": "node_modules/three/examples/jsm/loaders/STLLoader.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "node_modules/three/build/three.module.js"
+    ]
+  },
+  "resources/css/app.css": {
+    "file": "assets/app-CfcWwYG8.css",
+    "name": "app",
+    "names": [
+      "app.css"
+    ],
+    "src": "resources/css/app.css",
+    "isEntry": true
+  },
+  "resources/js/app.js": {
+    "file": "assets/app-sWjDA3z-.js",
+    "name": "app",
+    "src": "resources/js/app.js",
+    "isEntry": true,
+    "dynamicImports": [
+      "node_modules/three/build/three.module.js",
+      "node_modules/three/examples/jsm/controls/OrbitControls.js",
+      "node_modules/three/examples/jsm/loaders/STLLoader.js",
+      "node_modules/three/examples/jsm/loaders/3MFLoader.js",
+      "node_modules/three/examples/jsm/loaders/OBJLoader.js",
+      "node_modules/three/examples/jsm/exporters/STLExporter.js"
+    ]
+  },
+  "resources/js/passkeys.js": {
+    "file": "assets/passkeys-CsxEE3hN.js",
+    "name": "passkeys",
+    "src": "resources/js/passkeys.js",
+    "isEntry": true
+  }
+}
