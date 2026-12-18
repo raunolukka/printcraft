@@ -6,7 +6,16 @@
 </title>
 
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#000000">
+{{-- Avaekraanile lisatuna: nimi Printcraft, avaneb ilma brauseri ribadeta --}}
+<meta name="application-name" content="Printcraft">
+<meta name="apple-mobile-web-app-title" content="Printcraft">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 
 @fonts
 

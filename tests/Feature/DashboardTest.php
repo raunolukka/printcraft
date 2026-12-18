@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
 use App\Models\Customer;
+use App\Models\Material;
 use App\Models\Order;
 use App\Models\User;
 use App\Support\Dashboard\DashboardStats;
+use App\Support\Dashboard\StockStats;
 use App\Support\Quotes\QuoteBuilder;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -131,5 +133,44 @@ class DashboardTest extends TestCase
             ->assertSee('Pakkumised ja võidetud')
             ->assertSee('Prinditud detailid')
             ->assertSee('Kaablihoidikud');
+    }
+    public function test_stock_value_and_charts(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $black = Material::create(['brand' => 'Bambu Lab', 'type' => 'PETG Basic', 'color_name' => 'Black', 'color_hex' => '#000000', 'price_per_kg' => 7.12]);
+        $white = Material::create(['brand' => 'Bambu Lab', 'type' => 'PETG Basic', 'color_name' => 'White', 'price_per_kg' => 8]);
+        $asa = Material::create(['brand' => 'Bambu Lab', 'type' => 'ASA', 'color_name' => 'Gray', 'price_per_kg' => 12.6, 'roll_grams' => 1000]);
+        $noPrice = Material::create(['brand' => 'eSun', 'type' => 'PLA+', 'color_name' => 'White', 'roll_grams' => 750]);
+        $draft = Material::create(['brand' => 'Bambu Lab', 'type' => 'TPU 75A', 'color_name' => 'Red', 'price_per_kg' => 24.03, 'is_draft' => true]);
+        $black->adjustStock(10);
+        $white->adjustStock(1);
+        $asa->adjustStock(2);
+        $noPrice->adjustStock(2);
+        $draft->adjustStock(1);
+        Material::create(['brand' => 'Bambu Lab', 'type' => 'PLA Basic', 'color_name' => 'Pink', 'price_per_kg' => 7.57]);
+
+        $stats = StockStats::make();
+        $summary = $stats->summary();
+
+        // 10 × 7,12 + 1 × 8 + 2 × 12,60 = 104,40 (hinnata rullid ja mustand ei lähe arvesse)
+        $this->assertSame(104.4, $summary['value']);
+        $this->assertSame(15, $summary['rolls']);
+        $this->assertSame(14.5, $summary['kg']);
+        $this->assertSame(4, $summary['products']);
+        $this->assertSame(1, $summary['out']);
+        $this->assertSame(2, $summary['unpriced_rolls']);
+        $this->assertSame(1, $summary['drafts']);
+
+        $this->assertSame(['PETG Basic', 'ASA', 'PLA+'], array_column($stats->byType(), 'label'));
+        $this->assertSame(79.2, $stats->byType()[0]['value']);
+        $this->assertSame('Bambu Lab PETG Basic Black', $stats->products()[0]['label']);
+        $this->assertSame(['Bambu Lab PLA Basic Pink', 'Bambu Lab PETG Basic White'], $stats->low()->pluck('name')->all());
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('Lao väärtus km-ta')
+            ->assertSee('104 €', false)
+            ->assertSee('Väärtus materjali kaupa')
+            ->assertSee('Otsas või viimane rull');
     }
 }

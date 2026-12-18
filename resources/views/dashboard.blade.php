@@ -3,7 +3,9 @@
 @php
     $setting = \App\Models\PricingSetting::current();
     $printers = \App\Models\Printer::active()->orderBy('name')->get();
-    $materials = \App\Models\Material::active()->orderBy('name')->get();
+    $stock = \App\Support\Dashboard\StockStats::make();
+    $stockSummary = $stock->summary();
+    $stockLow = $stock->low();
 
     $stats = new \App\Support\Dashboard\DashboardStats;
     $labels = $stats->monthLabels();
@@ -126,8 +128,80 @@
         </div>
     </section>
 
-    <h2 class="mb-4 font-heading text-lg font-semibold text-black">Printerid, materjalid ja hinnad</h2>
-    <div class="grid gap-8 lg:grid-cols-2 2xl:grid-cols-[3fr_2fr_minmax(16rem,1.2fr)]">
+    {{-- Ladu --}}
+    <section class="mb-10">
+        <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="font-heading text-lg font-semibold text-black">Ladu</h2>
+            <a href="{{ route('materials.index') }}" wire:navigate class="text-sm text-pc-muted hover:text-black hover:underline">Ava ladu</a>
+        </div>
+
+        <dl class="pc-sheet mb-4 grid grid-cols-2 divide-pc-rule/60 lg:grid-cols-4 lg:divide-x">
+            <div class="px-4 py-3">
+                <dt class="text-xs text-pc-muted">Lao väärtus km-ta</dt>
+                <dd class="font-heading text-2xl font-semibold tabular-nums text-black">{{ Format::eur($stockSummary['value'], 0) }}</dd>
+            </div>
+            <div class="px-4 py-3">
+                <dt class="text-xs text-pc-muted">Rulle laos</dt>
+                <dd class="font-heading text-2xl font-semibold tabular-nums text-black">{{ $stockSummary['rolls'] }} <span class="text-sm font-normal text-pc-muted">{{ Format::number($stockSummary['kg'], 1) }} kg</span></dd>
+            </div>
+            <div class="px-4 py-3">
+                <dt class="text-xs text-pc-muted">Tooteid laos</dt>
+                <dd class="font-heading text-2xl font-semibold tabular-nums text-black">{{ $stockSummary['products'] }} <span class="text-sm font-normal {{ $stockSummary['out'] ? 'text-red-700' : 'text-pc-muted' }}">{{ $stockSummary['out'] }} otsas</span></dd>
+            </div>
+            <div class="px-4 py-3">
+                <dt class="text-xs text-pc-muted">Vajab tähelepanu</dt>
+                <dd class="pt-1 text-sm text-zinc-700">
+                    @if ($stockSummary['unpriced_rolls'] === 0 && $stockSummary['drafts'] === 0)
+                        Kõigil rullidel on hind.
+                    @else
+                        @if ($stockSummary['unpriced_rolls'])
+                            <span class="block text-amber-800">{{ $stockSummary['unpriced_rolls'] }} rulli ilma hinnata (väärtuses 0 €)</span>
+                        @endif
+                        @if ($stockSummary['drafts'])
+                            <a href="{{ route('materials.index') }}" wire:navigate class="block text-amber-800 underline underline-offset-4">{{ $stockSummary['drafts'] }} arvelt loodud toodet kinnitamata ({{ $stockSummary['draft_rolls'] }} rulli)</a>
+                        @endif
+                    @endif
+                </dd>
+            </div>
+        </dl>
+
+        <div class="grid gap-8 lg:grid-cols-2">
+            <div>
+                <h3 class="mb-2 font-heading text-base font-semibold text-black">Väärtus materjali kaupa</h3>
+                <div class="pc-sheet px-3 py-3 sm:px-4">
+                    <x-hbar-chart :bar="$dark" unit="€" label="Lao väärtus materjali kaupa"
+                        :rows="array_map(fn ($r) => ['label' => $r['label'], 'value' => $r['value'], 'note' => $r['rolls'].' rulli'], $stock->byType())" />
+                </div>
+            </div>
+            <div>
+                <h3 class="mb-2 font-heading text-base font-semibold text-black">Rulle toodete kaupa</h3>
+                <div class="pc-sheet px-3 py-3 sm:px-4">
+                    <x-hbar-chart :bar="$light" unit="rulli" :limit="12" label="Rullide arv toodete kaupa"
+                        :rows="array_map(fn ($r) => ['label' => $r['label'], 'value' => $r['rolls'], 'color' => $r['color'], 'note' => Format::eur($r['value'], 0)], $stock->products())" />
+                </div>
+            </div>
+        </div>
+
+        @if ($stockLow->isNotEmpty())
+            <div class="mt-4">
+                <h3 class="mb-2 font-heading text-base font-semibold text-black">Otsas või viimane rull</h3>
+                <ul class="flex flex-wrap gap-2 text-sm">
+                    @foreach ($stockLow as $item)
+                        <li class="inline-flex items-center gap-2 rounded-full border border-pc-rule bg-white px-3 py-1">
+                            @if ($item->color_hex)
+                                <span class="inline-block size-2.5 rounded-full ring-1 ring-black/15" style="background-color: {{ $item->color_hex }}"></span>
+                            @endif
+                            <span class="text-black">{{ $item->name }}</span>
+                            <span class="{{ $item->stock_rolls === 0 ? 'text-red-700' : 'text-pc-muted' }}">{{ $item->stock_rolls === 0 ? 'otsas' : '1 rull' }}</span>
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+    </section>
+
+    <h2 class="mb-4 font-heading text-lg font-semibold text-black">Printerid ja hinnad</h2>
+    <div class="grid gap-8 lg:grid-cols-[3fr_minmax(16rem,1.2fr)]">
         <section>
             <div class="mb-3 flex items-baseline justify-between">
                 <h3 class="font-heading text-base font-semibold text-black">Printerid</h3>
@@ -161,37 +235,6 @@
         </section>
 
         <section>
-            <div class="mb-3 flex items-baseline justify-between">
-                <h3 class="font-heading text-base font-semibold text-black">Ladu</h3>
-                <a href="{{ route('materials.index') }}" wire:navigate class="text-sm text-pc-muted hover:text-black hover:underline">Muuda</a>
-            </div>
-            <div class="pc-sheet overflow-x-auto">
-                <table class="w-full text-sm tabular-nums">
-                    <thead>
-                        <tr class="border-b border-pc-rule text-left text-xs text-pc-muted">
-                            <th class="px-4 py-2 font-medium">Filament</th>
-                            <th class="px-4 py-2 text-right font-medium">€/kg</th>
-                            <th class="px-4 py-2 font-medium">Laos</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-pc-rule/60">
-                        @foreach ($materials as $material)
-                            <tr>
-                                <td class="px-4 py-2 text-black">{{ $material->name }}</td>
-                                <td class="px-4 py-2 text-right {{ $material->price_per_kg === null ? 'text-amber-700' : 'text-black' }}">
-                                    {{ $material->price_per_kg === null ? 'puudub' : Format::number($material->price_per_kg) }}
-                                </td>
-                                <td class="px-4 py-2 {{ $material->stock_rolls > 0 ? 'text-zinc-600' : 'text-red-700' }}">
-                                    {{ $material->stock_rolls > 0 ? ($material->stock_rolls === 1 ? '1 rull' : $material->stock_rolls.' rulli') : 'otsas' }}
-                                </td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </section>
-
-        <section class="lg:col-span-2 2xl:col-span-1">
             <div class="mb-3 flex items-baseline justify-between">
                 <h3 class="font-heading text-base font-semibold text-black">Hinnastus</h3>
                 <a href="{{ route('parameters.edit') }}" wire:navigate class="text-sm text-pc-muted hover:text-black hover:underline">Muuda</a>
