@@ -2,8 +2,20 @@
  * EAN-koodi skanner telefoni kaameraga (laoleht).
  * Kasutab brauseri enda BarcodeDetectorit, kui see on olemas (Android Chrome),
  * muidu ZXing WebAssembly versiooni (iPhone Safari, arvuti). Mõlemad kontrollivad kontrollnumbrit.
+ * Varuvõimalus: „Pildista kood“ teeb tavalise foto ja loeb koodi sealt.
  */
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+
+let detectorPromise = null;
+
+function getDetector() {
+    detectorPromise ??= createDetector().catch((error) => {
+        detectorPromise = null;
+        throw error;
+    });
+
+    return detectorPromise;
+}
 
 async function createDetector() {
     if ('BarcodeDetector' in window) {
@@ -33,9 +45,12 @@ async function createDetector() {
     return new BarcodeDetector({ formats: FORMATS });
 }
 
+function firstCode(codes) {
+    return codes.map((c) => c.rawValue).find((value) => /^\d{8,14}$/.test(value)) ?? null;
+}
+
 export function eanScanner() {
-    // Kaamera voog ja detektor on väljaspool Alpine'i olekut: proxy all native objektid ei tööta
-    let detector = null;
+    // Kaamera voog on väljaspool Alpine'i olekut: proxy all native objektid ei tööta
     let stream = null;
     let timer = null;
 
@@ -43,37 +58,57 @@ export function eanScanner() {
         active: false,
         message: '',
 
+        init() {
+            // Laadi lugeja juba ette, et skannimine algaks kohe
+            getDetector().catch(() => {});
+        },
+
         async start() {
             this.message = '';
 
             if (! navigator.mediaDevices?.getUserMedia) {
-                this.message = 'See brauser ei luba kaamerat kasutada. Sisesta kood käsitsi.';
+                this.message = 'See brauser ei luba kaamerat kasutada. Kasuta nuppu „Pildista kood“.';
 
                 return;
             }
 
             this.active = true;
-            this.message = 'Avan kaamerat…';
+            const video = this.$refs.video;
+            // iPhone näitab videot ainult nende seadetega (ja ainult siis, kui see on kasutaja vajutusest käivitatud)
+            video.muted = true;
+            video.setAttribute('muted', '');
+            video.setAttribute('playsinline', '');
+            video.setAttribute('autoplay', '');
 
             try {
-                detector ??= await createDetector();
+                // Kaamera kohe vajutuse peale, lugeja laadimine alles pärast seda
                 stream = await navigator.mediaDevices.getUserMedia({
                     audio: false,
                     video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
                 });
-
-                const video = this.$refs.video;
                 video.srcObject = stream;
                 await video.play();
-
-                this.message = 'Suuna punane joon üle ribakoodi.';
-                this.scan();
             } catch (error) {
                 this.stop();
                 this.message = error?.name === 'NotAllowedError'
-                    ? 'Kaamera on keelatud. Luba kaamera brauseri seadetes või sisesta kood käsitsi.'
-                    : 'Kaamerat ei saanud avada. Sisesta kood käsitsi.';
+                    ? 'Kaamera on keelatud. Luba kaamera (iPhone: Seaded → Safari → Kaamera) või kasuta nuppu „Pildista kood“.'
+                    : 'Kaamerat ei saanud avada. Kasuta nuppu „Pildista kood“.';
+
+                return;
             }
+
+            this.message = 'Suuna punane joon üle ribakoodi.';
+
+            try {
+                await getDetector();
+            } catch {
+                this.stop();
+                this.message = 'Koodilugejat ei saanud laadida. Kontrolli internetiühendust ja proovi uuesti.';
+
+                return;
+            }
+
+            this.scan();
         },
 
         scan() {
@@ -84,9 +119,8 @@ export function eanScanner() {
             timer = setTimeout(async () => {
                 try {
                     const video = this.$refs.video;
-                    if (video.readyState >= 2) {
-                        const codes = await detector.detect(video);
-                        const code = codes.map((c) => c.rawValue).find((value) => /^\d{8,14}$/.test(value));
+                    if (video.readyState >= 2 && video.videoWidth > 0) {
+                        const code = firstCode(await (await getDetector()).detect(video));
                         if (code) {
                             this.found(code);
 
@@ -97,7 +131,31 @@ export function eanScanner() {
                     // üks kaader ebaõnnestus, proovi järgmist
                 }
                 this.scan();
-            }, 150);
+            }, 200);
+        },
+
+        /** Foto ribakoodist (varuvõimalus, töötab igas telefonis). */
+        async photo(file) {
+            if (! file) {
+                return;
+            }
+
+            this.stop();
+            this.message = 'Loen koodi pildilt…';
+
+            try {
+                const image = await createImageBitmap(file);
+                const code = firstCode(await (await getDetector()).detect(image));
+                image.close?.();
+
+                if (code) {
+                    this.found(code);
+                } else {
+                    this.message = 'Pildilt ei leidnud koodi. Pildista lähemalt ja nii, et kood oleks terav ja otse.';
+                }
+            } catch {
+                this.message = 'Pilti ei saanud lugeda. Proovi uuesti või sisesta kood käsitsi.';
+            }
         },
 
         found(code) {

@@ -279,8 +279,15 @@ new #[Title('Ladu')] class extends Component {
     {{-- Skanner --}}
     <div class="pc-sheet mb-6 p-4 sm:p-5" x-data="eanScanner">
         <div class="flex flex-wrap items-center gap-3">
-            <flux:button variant="primary" icon="camera" class="h-12 grow sm:h-10 sm:grow-0" x-on:click="start()" x-show="! active">Skanni</flux:button>
-            <flux:button variant="filled" icon="x-mark" class="h-12 grow sm:h-10 sm:grow-0" x-on:click="stop()" x-show="active" x-cloak>Sulge kaamera</flux:button>
+            <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+                <flux:button variant="primary" icon="camera" class="h-12 sm:h-10" x-on:click="start()" x-show="! active">Skanni</flux:button>
+                <flux:button variant="filled" icon="x-mark" class="h-12 sm:h-10" x-on:click="stop()" x-show="active" x-cloak>Sulge kaamera</flux:button>
+                <label class="inline-flex h-12 cursor-pointer items-center justify-center gap-2 rounded-lg border border-pc-rule bg-white px-4 text-sm font-medium text-zinc-800 hover:bg-zinc-50 sm:h-10">
+                    <flux:icon.photo variant="micro" />
+                    Pildista kood
+                    <input type="file" accept="image/*" capture="environment" class="sr-only" x-on:change="photo($event.target.files[0]); $event.target.value = ''">
+                </label>
+            </div>
 
             <form wire:submit="search" class="flex min-w-0 grow gap-2 sm:max-w-sm">
                 <flux:input wire:model="code" inputmode="numeric" autocomplete="off" placeholder="või sisesta EAN käsitsi" aria-label="EAN-kood" class="grow" />
@@ -289,7 +296,7 @@ new #[Title('Ladu')] class extends Component {
         </div>
 
         <div wire:ignore x-show="active" x-cloak class="relative mx-auto mt-4 aspect-[4/3] w-full max-w-md overflow-hidden rounded-xl bg-black">
-            <video x-ref="video" class="size-full object-cover" playsinline muted></video>
+            <video x-ref="video" class="size-full object-cover" autoplay playsinline muted></video>
             <div class="pointer-events-none absolute inset-x-8 top-1/2 h-0.5 -translate-y-1/2 bg-red-500/80"></div>
         </div>
         <p x-show="message" x-text="message" x-cloak class="mt-3 text-sm text-pc-muted"></p>
