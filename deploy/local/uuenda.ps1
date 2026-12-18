@@ -24,8 +24,8 @@ function Run([string]$title, [scriptblock]$command) {
 }
 
 # Vanad failid, mille asemel on uued (Claude ei saa sinu arvutis faile kustutada)
-foreach ($old in 'app\Support\Slicer\BambuProfiles.php', 'app\Support\Slicer\BambuSlicer.php') {
-    if (Test-Path $old) { Run "Eemaldan $old" { git rm -q $old } | Out-Null }
+foreach ($old in 'app\Support\Slicer\BambuProfiles.php', 'app\Support\Slicer\BambuSlicer.php', 'deploy\zone') {
+    if (Test-Path $old) { Run "Eemaldan $old" { git rm -r -q $old } | Out-Null }
 }
 
 Run 'Andmebaas (migrate)' { php artisan migrate --force } | Out-Null
@@ -35,6 +35,7 @@ if (-not (Test-Path 'storage\app\slicer-profiles\orca\Creality.json')) {
 }
 Run 'Kujundus (npm run build)' { npm run build } | Out-Null
 $tests = Run 'Testid' { php artisan test }
+Run 'Printerid ja hinnaparameetrid serveri jaoks (siire.json)' { php artisan printcraft:siire eksport } | Out-Null
 Run 'Slicerid' { php artisan printcraft:slicer } | Out-Null
 Run 'Bambu proov: 01_base, P2S' { php artisan printcraft:slicer storage\app\private\slice-test\01_base.stl --printer="Bambu Lab P2S 0.4 nozzle" --process="0.16mm High Quality @BBL P2S" --filament="Bambu PETG Matte" --walls=4 --infill=12 --supports } | Out-Null
 Run 'Orca proov: 01_base, K2 Plus' { php artisan printcraft:slicer storage\app\private\slice-test\01_base.stl --engine=orca --printer="Creality K2 Plus 0.4 nozzle" --filament="Generic PETG" } | Out-Null

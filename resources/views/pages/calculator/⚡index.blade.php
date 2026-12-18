@@ -255,6 +255,12 @@ new #[Title('Kalkulaator')] class extends Component {
     {
         $this->resetErrorBag('slicing');
 
+        if (! config('printcraft.slicer.enabled')) {
+            $this->addError('slicing', 'Selles serveris slice\'imist pole. Viiluta fail oma arvutis ja lisa viilutatud 3MF-fail.');
+
+            return false;
+        }
+
         if ($uploaded) {
             $this->validate([
                 'uploads' => ['required', 'array', 'min:1', 'max:20'],
@@ -295,6 +301,12 @@ new #[Title('Kalkulaator')] class extends Component {
     public function reslice(): bool
     {
         $this->resetErrorBag('slicing');
+
+        if (! config('printcraft.slicer.enabled')) {
+            $this->addError('slicing', 'Selles serveris slice\'imist pole. Viiluta fail oma arvutis ja lisa viilutatud 3MF-fail.');
+
+            return false;
+        }
 
         return $this->slice_models !== [] && $this->runSlice();
     }
@@ -733,7 +745,8 @@ new #[Title('Kalkulaator')] class extends Component {
                 </div>
             </div>
 
-            {{-- Kliendi mudel: 3D-vaade, asend ja slice'imine serveris --}}
+            {{-- Kliendi mudel: 3D-vaade, asend ja slice'imine serveris (ainult seal, kus slicer on paigaldatud) --}}
+            @if (config('printcraft.slicer.enabled'))
             @php
                 $volumes = $this->printers->mapWithKeys(fn ($p) => [$p->id => [(int) ($p->build_x ?: 256), (int) ($p->build_y ?: 256), (int) ($p->build_z ?: 256)]]);
                 $canSlice = (bool) $this->printerSlicer;
@@ -885,9 +898,11 @@ new #[Title('Kalkulaator')] class extends Component {
                 </div>
             </div>
 
-            {{-- Bambu Studio fail --}}
+            @endif
+
+            {{-- Viilutatud 3MF-fail (Bambu Studio või OrcaSlicer) --}}
             <div class="p-5" x-data="threeMfImport">
-                <h2 class="font-heading text-base font-semibold text-black">Või: viilutatud Bambu Studio fail</h2>
+                <h2 class="font-heading text-base font-semibold text-black">{{ config('printcraft.slicer.enabled') ? 'Või: viilutatud 3MF-fail' : 'Viilutatud 3MF-fail' }}</h2>
 
                 @if ($import)
                     <div class="mt-3 flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -932,7 +947,7 @@ new #[Title('Kalkulaator')] class extends Component {
                     </span>
                     <span x-show="busy" x-cloak class="text-zinc-700">Loen faili…</span>
                     @unless ($import)
-                        <span class="mt-1 text-xs text-pc-muted">Bambu Studios: „Slice all“, siis salvesta projekt. Fail jääb sinu arvutisse, loetakse ainult aeg ja kaal.</span>
+                        <span class="mt-1 text-xs text-pc-muted">Bambu Studios või OrcaSlicer'is: „Slice all“, siis salvesta projekt. Fail jääb sinu arvutisse, loetakse ainult aeg ja kaal.</span>
                     @endunless
                 </label>
                 <p x-show="error" x-text="error" x-cloak class="mt-2 text-sm text-red-700"></p>

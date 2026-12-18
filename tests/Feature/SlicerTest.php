@@ -316,6 +316,27 @@ class SlicerTest extends TestCase
             ->assertHasErrors(['slicing']);
     }
 
+    public function test_server_without_slicer_only_reads_sliced_files(): void
+    {
+        config(['printcraft.slicer.enabled' => false]);
+        Storage::fake('local');
+        $this->actingAs(User::factory()->create());
+
+        $this->get(route('calculator.index'))
+            ->assertOk()
+            ->assertDontSee('Kliendi mudel')
+            ->assertSee('Viilutatud 3MF-fail');
+
+        Livewire::test('pages::calculator.index')
+            ->set('uploads', [UploadedFile::fake()->createWithContent('kinnitus.stl', file_get_contents(base_path('tests/Fixtures/slicer/cube.stl')))])
+            ->call('sliceModels', [['name' => 'Kinnitus', 'copies' => 1]], true)
+            ->assertHasErrors(['slicing'])
+            ->assertReturned(false);
+
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        $this->assertSame([], $this->runs);
+    }
+
     public function test_model_file_needs_login(): void
     {
         $this->get('/mudelid/'.Str::uuid().'/0.stl')->assertRedirect(route('login'));

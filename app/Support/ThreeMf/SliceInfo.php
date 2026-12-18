@@ -5,7 +5,7 @@ namespace App\Support\ThreeMf;
 use InvalidArgumentException;
 
 /**
- * Bambu Studio 3MF-i fail Metadata/slice_info.config: iga viilutatud plaadi
+ * Bambu Studio või OrcaSlicer'i 3MF-i fail Metadata/slice_info.config: iga viilutatud plaadi
  * printimisaeg, kaal, detailide arv ja kasutatud filamendid.
  */
 final class SliceInfo
@@ -28,7 +28,7 @@ final class SliceInfo
 
         // DOCTYPE-i ei luba: nii ei saa failis olla väliseid ega laienevaid entiteete
         if (stripos($xml, '<!DOCTYPE') !== false || stripos($xml, '<!ENTITY') !== false) {
-            throw new InvalidArgumentException('Viilutamise andmed ei ole Bambu Studio vormingus.');
+            throw new InvalidArgumentException("Viilutamise andmed ei ole Bambu Studio ega OrcaSlicer'i vormingus.");
         }
 
         $previous = libxml_use_internal_errors(true);
@@ -37,7 +37,7 @@ final class SliceInfo
         libxml_use_internal_errors($previous);
 
         if ($root === false || $root->getName() !== 'config') {
-            throw new InvalidArgumentException('Viilutamise andmed ei ole Bambu Studio vormingus.');
+            throw new InvalidArgumentException("Viilutamise andmed ei ole Bambu Studio ega OrcaSlicer'i vormingus.");
         }
 
         $plates = [];

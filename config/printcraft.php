@@ -7,6 +7,9 @@ return [
     | Windowsis on vaikimisi tavaline paigalduskoht, serveris anna tee .env failis.
     */
     'slicer' => [
+        // Väljas serveris, kus slicer'it pole (Elkdata): siis loetakse ainult arvutis viilutatud 3MF-faile
+        'enabled' => (bool) env('SLICER_ENABLED', true),
+
         'bambu_studio' => env('BAMBU_STUDIO_PATH', PHP_OS_FAMILY === 'Windows'
             ? 'C:\\Program Files\\Bambu Studio\\bambu-studio.exe'
             : '/opt/bambu-studio/bambu-studio'),
