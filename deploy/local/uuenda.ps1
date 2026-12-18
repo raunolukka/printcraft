@@ -30,6 +30,9 @@ foreach ($old in 'app\Support\Slicer\BambuProfiles.php', 'app\Support\Slicer\Bam
 
 Run 'Andmebaas (migrate)' { php artisan migrate --force } | Out-Null
 Run 'Vaated' { php artisan view:clear } | Out-Null
+if (-not (Test-Path 'storage\app\slicer-profiles\orca\Creality.json')) {
+    Run 'OrcaSlicer profiilid' { php artisan printcraft:orca-profiles } | Out-Null
+}
 Run 'Kujundus (npm run build)' { npm run build } | Out-Null
 $tests = Run 'Testid' { php artisan test }
 Run 'Slicerid' { php artisan printcraft:slicer } | Out-Null
@@ -39,7 +42,7 @@ Run 'Orca proov: 01_base, K2 Plus' { php artisan printcraft:slicer storage\app\p
 if ($tests -eq 0) {
     Run 'Salvestan GitHubi' {
         git add -A
-        git commit -m "Ulevaate graafikud, OrcaSlicer Creality ja Sovoli jaoks, Zone paigaldus"
+        git commit -m "Printcrafti uuendus"
         git push
     } | Out-Null
 } else {

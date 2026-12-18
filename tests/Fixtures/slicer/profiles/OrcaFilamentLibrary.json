@@ -1,0 +1,14 @@
+{
+    "name": "OrcaFilamentLibrary",
+    "version": "01.00.00.00",
+    "filament_list": [
+        {
+            "name": "fdm_filament_asa",
+            "sub_path": "filament/fdm_filament_asa.json"
+        },
+        {
+            "name": "Generic ASA @System",
+            "sub_path": "filament/Generic ASA @System.json"
+        }
+    ]
+}

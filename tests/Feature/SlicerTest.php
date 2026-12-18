@@ -241,6 +241,17 @@ class SlicerTest extends TestCase
         $this->assertSame('Generic PETG @Test', Slicer::make()->filamentFor(self::MACHINE, ['Bambu PETG Matte', 'Generic PETG']));
     }
 
+    public function test_orca_uses_universal_library_filament(): void
+    {
+        $slicer = Slicer::make(Slicer::ORCA);
+
+        $this->assertSame('Generic ASA @System', $slicer->filamentFor(self::MACHINE, ['Generic ASA']));
+
+        $presets = $slicer->presets(self::MACHINE, 'Generic ASA', new SliceOptions);
+        $this->assertSame(['ASA'], $presets['filament']['filament_type']);
+        $this->assertSame([self::MACHINE], $presets['filament']['compatible_printers']);
+    }
+
     public function test_unknown_filament_is_reported(): void
     {
         $this->expectException(SlicerException::class);

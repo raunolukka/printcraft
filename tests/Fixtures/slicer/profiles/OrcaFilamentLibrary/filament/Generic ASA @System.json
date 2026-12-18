@@ -1,0 +1,9 @@
+{
+    "type": "filament",
+    "name": "Generic ASA @System",
+    "inherits": "fdm_filament_asa",
+    "from": "system",
+    "instantiation": "true",
+    "filament_id": "GFB98",
+    "compatible_printers": []
+}

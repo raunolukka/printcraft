@@ -66,6 +66,9 @@ set_env ORCA_SLICER_PATH "$DEST/orca/squashfs-root/AppRun"
 cd "$APP_DIR"
 "$PHP_BIN" artisan config:clear >/dev/null
 
+say "OrcaSlicer'i profiilid (JSON)"
+"$PHP_BIN" artisan printcraft:orca-profiles
+
 say "Kontroll"
 "$PHP_BIN" artisan printcraft:slicer || true
 

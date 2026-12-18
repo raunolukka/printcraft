@@ -46,6 +46,9 @@ class Slicer
             $installed = dirname($executable).DIRECTORY_SEPARATOR.'resources'.DIRECTORY_SEPARATOR.'profiles';
             $bases = array_values(array_filter([
                 $config['orca_profiles'] ?? null,
+                // php artisan printcraft:orca-profiles laeb siia JSON-profiilid
+                // (uuem OrcaSlicer hoiab paigalduses ainult .opc vahemälu, mida lugeda ei saa)
+                storage_path('app/slicer-profiles/orca'),
                 // OrcaSlicer hoiab uuendatud profiile AppData kaustas, aga ainult kasutatud tootjate omi
                 $appData ? $appData.'\\OrcaSlicer\\system' : null,
                 $installed,

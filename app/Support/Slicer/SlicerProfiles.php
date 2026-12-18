@@ -174,7 +174,30 @@ class SlicerProfiles
         // Lühim nimi on tavaline 0,4 mm düüsi profiil
         usort($matches, fn ($a, $b) => strlen($a) <=> strlen($b));
 
+        if ($matches === []) {
+            // OrcaSlicer'i ühine filamendikogu: tühi ühilduvuse loend tähendab „kõigile printeritele“
+            foreach ($this->libraries as $library) {
+                if ($library->available() && ($found = $library->universalFilament($base))) {
+                    return $found;
+                }
+            }
+        }
+
         return $matches[0] ?? null;
+    }
+
+    /**
+     * Filament, mis sobib igale printerile (ühilduvuse loend on tühi).
+     */
+    public function universalFilament(string $base): ?string
+    {
+        foreach ($this->instantiable('filament') as $preset) {
+            if (str_starts_with($preset['name'], $base.' @') && $preset['compatible'] === []) {
+                return $preset['name'];
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -1,0 +1,12 @@
+{
+    "type": "filament",
+    "name": "fdm_filament_asa",
+    "from": "system",
+    "instantiation": "false",
+    "filament_type": [
+        "ASA"
+    ],
+    "nozzle_temperature": [
+        "260"
+    ]
+}
