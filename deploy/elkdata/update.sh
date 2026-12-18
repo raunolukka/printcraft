@@ -18,7 +18,7 @@ git pull --ff-only
 "$PHP_BIN" "$COMPOSER_PHAR" install --no-dev --optimize-autoloader --no-interaction
 # Kujundus (public/build) tuleb GitHubist, ehitatud sinu arvutis uuenda.bat-iga
 "$PHP_BIN" artisan migrate --force
+# artisan optimize jätab Elkdatas lehe tühjaks (viga 500), seepärast vahemälu ei tehta
 "$PHP_BIN" artisan optimize:clear
-"$PHP_BIN" artisan optimize
 
 echo "Uuendatud: $(git log -1 --format='%h %s')"

@@ -129,7 +129,8 @@ elif [ "$(ask 'Siirdefaili ~/siire.json pole. Kas lisada algandmed (printerid, m
     "$PHP_BIN" artisan db:seed --class=PrintcraftSeeder --force
 fi
 mkdir -p storage/fonts storage/app/private/models storage/app/private/quotes
-"$PHP_BIN" artisan optimize
+# artisan optimize jätab Elkdatas lehe tühjaks (viga 500), seepärast vahemälu ei tehta
+"$PHP_BIN" artisan optimize:clear
 
 say "8/8 Suunan app.printcraft.ee rakendusele"
 if [ -L "$DOCROOT" ]; then
