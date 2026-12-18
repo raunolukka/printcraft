@@ -46,6 +46,17 @@ Sinu arvutis topeltklõps `uuenda.bat` (testid + GitHubi). Siis serveris:
 bash ~/printcraft/deploy/elkdata/update.sh
 ```
 
+## Varukoopia (iga päev)
+
+`deploy/elkdata/backup.sh` teeb kausta `~/varukoopiad` andmebaasi koopia (`printcraft-db-*.sql.gz`) ja failide
+koopia (pakkumiste PDF-id, mudelid). Koopiad hoitakse 30 päeva. Elkdata paneelis **Veebiserver → Crontab**:
+
+```
+15 3 * * *  bash $HOME/printcraft/deploy/elkdata/backup.sh >> $HOME/varukoopiad/varukoopia.log 2>&1
+```
+
+Taastamine: `gzip -dc ~/varukoopiad/printcraft-db-<kuupäev>.sql.gz | mysql -h 127.0.0.1 -u vhost140541s1 -p vhost140541s1`
+
 ## Kui midagi ei tööta
 
 - Vead: `~/printcraft/storage/logs/laravel.log`

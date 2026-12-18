@@ -92,14 +92,18 @@ class DashboardStats
     }
 
     /**
-     * Valmis saanud tööde detailid ja printimise tunnid kuude kaupa.
+     * Valmis saanud tööde detailid, printimise tunnid, plaadid ja kulunud materjal kuude kaupa.
+     * Ebaõnnestunud katse = üks plaat uuesti (aeg ja materjal plaadi keskmise järgi).
      *
-     * @return array{parts: list<int>, hours: list<float>}
+     * @return array{parts: list<int>, hours: list<float>, plates: list<int>, kg: list<float>}
      */
     public function printed(): array
     {
-        $parts = array_fill(0, count($this->months), 0);
-        $hours = array_fill(0, count($this->months), 0.0);
+        $count = count($this->months);
+        $parts = array_fill(0, $count, 0);
+        $hours = array_fill(0, $count, 0.0);
+        $plates = array_fill(0, $count, 0);
+        $kg = array_fill(0, $count, 0.0);
 
         $orders = Order::query()
             ->where('completed_at', '>=', $this->months[0])
@@ -112,11 +116,24 @@ class DashboardStats
             if ($index === null) {
                 continue;
             }
-            $parts[$index] += (int) $order->items->sum('quantity');
-            $hours[$index] += $order->items->sum('print_minutes') / 60;
+
+            foreach ($order->items as $item) {
+                $failed = (int) $item->failed_attempts;
+                $perPlate = $item->plates > 0 ? 1 / $item->plates : 0;
+
+                $parts[$index] += $item->quantity;
+                $plates[$index] += $item->plates + ($item->plates > 0 ? $failed : 0);
+                $hours[$index] += $item->print_minutes * (1 + $failed * $perPlate) / 60;
+                $kg[$index] += (float) $item->grams * (1 + $failed * $perPlate) / 1000;
+            }
         }
 
-        return ['parts' => $parts, 'hours' => array_map(fn ($h) => round($h, 1), $hours)];
+        return [
+            'parts' => $parts,
+            'hours' => array_map(fn ($h) => round($h, 1), $hours),
+            'plates' => $plates,
+            'kg' => array_map(fn ($v) => round($v, 2), $kg),
+        ];
     }
 
     /**

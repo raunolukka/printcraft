@@ -95,6 +95,25 @@ class DashboardTest extends TestCase
         $this->assertSame(25, $printed['parts'][9]);
         $this->assertSame(5.0, $printed['hours'][9]);
         $this->assertSame(25, array_sum($printed['parts']));
+        $this->assertSame(1, $printed['plates'][9]);
+        $this->assertSame(0.1, $printed['kg'][9]);
+    }
+
+    public function test_failed_attempts_add_plates_time_and_material(): void
+    {
+        $order = $this->order('Katsetega', 100, quantity: 10, minutes: 120);
+        $order->items()->first()->update(['plates' => 2, 'grams' => 200, 'failed_attempts' => 1]);
+        $order->update(['status' => OrderStatus::Ready]);
+
+        $printed = (new DashboardStats(CarbonImmutable::parse('2026-12-15')))->printed();
+
+        // 2 plaati + 1 ebaõnnestunud = 3; aeg ja materjal plaadi keskmise järgi × 1,5
+        $this->assertSame(3, $printed['plates'][11]);
+        $this->assertSame(3.0, $printed['hours'][11]);
+        $this->assertSame(0.3, $printed['kg'][11]);
+
+        $this->actingAs(User::factory()->create());
+        $this->get(route('dashboard'))->assertOk()->assertSee('Prinditud plaadid')->assertSee('Kulunud materjal');
     }
 
     public function test_reopening_an_order_clears_completion(): void

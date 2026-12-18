@@ -98,8 +98,8 @@
     </section>
 
     {{-- Viimased 12 kuud --}}
-    <section class="mb-10 grid gap-8 xl:grid-cols-[1.25fr_1fr_1fr]">
-        <div>
+    <section class="mb-10 grid gap-8 md:grid-cols-2 xl:grid-cols-3">
+        <div class="md:col-span-2">
             <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
                 <h2 class="font-heading text-lg font-semibold text-black">Pakkumised ja võidetud</h2>
                 <span class="text-sm text-zinc-700 tabular-nums">
@@ -134,6 +134,28 @@
             <div class="pc-sheet px-4 pt-4 pb-3">
                 <x-bar-chart :labels="$labels" :titles="$titles" unit="h" :decimals="1" label="Valmis tööde printimise tunnid kuude kaupa"
                     :series="[['name' => 'Tunnid', 'color' => $dark, 'values' => $printed['hours']]]" />
+            </div>
+        </div>
+
+        <div>
+            <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 class="font-heading text-lg font-semibold text-black">Prinditud plaadid</h2>
+                <span class="text-sm text-zinc-700 tabular-nums">{{ Format::number(array_sum($printed['plates']), 0) }} tk</span>
+            </div>
+            <div class="pc-sheet px-4 pt-4 pb-3">
+                <x-bar-chart :labels="$labels" :titles="$titles" unit="plaati" label="Valmis tööde plaadid kuude kaupa, koos ebaõnnestunud katsetega"
+                    :series="[['name' => 'Plaadid', 'color' => $dark, 'values' => $printed['plates']]]" />
+            </div>
+        </div>
+
+        <div>
+            <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <h2 class="font-heading text-lg font-semibold text-black">Kulunud materjal</h2>
+                <span class="text-sm text-zinc-700 tabular-nums">{{ Format::number(array_sum($printed['kg']), 1) }} kg</span>
+            </div>
+            <div class="pc-sheet px-4 pt-4 pb-3">
+                <x-bar-chart :labels="$labels" :titles="$titles" unit="kg" :decimals="2" label="Valmis töödeks kulunud filament kuude kaupa, koos ebaõnnestunud katsetega"
+                    :series="[['name' => 'Filament', 'color' => $dark, 'values' => $printed['kg']]]" />
             </div>
         </div>
     </section>
