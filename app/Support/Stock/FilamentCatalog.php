@@ -96,12 +96,14 @@ final class FilamentCatalog
                 continue;
             }
 
-            $productTokens = self::tokens("{$line} {$material}");
-            if (array_diff($typeTokens, $productTokens) !== []) {
+            // Materjal peab klappima (PETG ≠ PETG-CF); sarja sõnad (Basic, HF, Matte) ainult järjestavad
+            if (array_diff(self::tokens($material), $typeTokens) !== []) {
                 continue;
             }
 
-            $score = 0;
+            $lineTokens = self::tokens($line);
+            $extra = array_diff($typeTokens, self::tokens($material));
+            $score = count(array_diff($lineTokens, $extra)) * 3 - count(array_intersect($lineTokens, $extra)) * 5;
             if ($groups !== []) {
                 $nameTokens = self::tokens("{$name} {$line}");
                 $hits = count(array_filter($groups, fn ($group) => array_filter($group, fn ($word) => self::anyStartsWith($nameTokens, $word)) !== []));
@@ -110,8 +112,6 @@ final class FilamentCatalog
                 }
                 $score -= $hits * 10;
             }
-            // Põhisari (Basic) ettepoole
-            $score += count(self::tokens($line));
 
             $key = mb_strtolower("{$maker}|{$line}|{$material}|{$name}|{$hex}");
             if (isset($seen[$key])) {

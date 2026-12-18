@@ -113,10 +113,10 @@ class Material extends Model
         });
     }
 
-    /** Nimi tootjast, sarjast, materjalist ja värvist, näiteks „Bambu Lab HF PETG Dark Gray“. */
+    /** Nimi tootjast, materjalist ja värvist, näiteks „Bambu Lab PETG HF Dark Gray“. */
     public function productName(): string
     {
-        $parts = array_filter([trim((string) $this->brand), trim((string) $this->line), trim((string) $this->type), trim((string) $this->color_name)]);
+        $parts = array_filter([trim((string) $this->brand), trim((string) $this->type), trim((string) $this->color_name)]);
 
         return mb_substr(implode(' ', $parts) ?: (string) $this->name, 0, 150);
     }
@@ -138,6 +138,12 @@ class Material extends Model
         return $name.' '.uniqid();
     }
 
+    /** Materjal ilma sarjata: „PETG Basic“ → „PETG“, „PLA Matte“ → „PLA“. */
+    public function baseType(): string
+    {
+        return strtok(trim((string) ($this->type ?: $this->name)), ' ') ?: (string) $this->name;
+    }
+
     /** Ühe rulli hind kilohinna ja rulli kaalu järgi. */
     public function rollPrice(): ?float
     {
@@ -154,7 +160,7 @@ class Material extends Model
     {
         return array_values(array_unique(array_filter([
             $this->slicer_filament,
-            'Generic '.($this->type ?: $this->name),
+            'Generic '.$this->baseType(),
         ])));
     }
 }

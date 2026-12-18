@@ -79,10 +79,10 @@ new #[Title('Ladu')] class extends Component {
             return [];
         }
 
-        return FilamentCatalog::search($this->brand, trim($this->line.' '.$this->type), $this->color_name, 24);
+        return FilamentCatalog::search($this->brand, $this->type, $this->color_name, 24);
     }
 
-    /** Värv tootja nimekirjast: nimi, toon, sari ja rulli kaal tulevad tootjalt. */
+    /** Värv tootja nimekirjast: nimi, toon ja rulli kaal tulevad tootjalt. */
     public function pickColor(int $index): void
     {
         $option = $this->colorOptions[$index] ?? null;
@@ -91,8 +91,12 @@ new #[Title('Ladu')] class extends Component {
         }
 
         $this->brand = $option['brand'];
-        $this->line = $option['line'];
-        $this->type = $option['material'];
+        // Kirjutatud materjal jääb (nt „PETG Basic“), kui see sisaldab tootja materjali ja sarja
+        $typed = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($this->type)) ?: [];
+        $needed = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($option['material'].' '.$option['line']), flags: PREG_SPLIT_NO_EMPTY) ?: [];
+        if (array_diff($needed, $typed) !== []) {
+            $this->type = trim($option['material'].' '.$option['line']);
+        }
         $this->color_name = $option['color'];
         $this->color_hex = $option['hex'];
         if ($option['grams'] && ! $this->editingId) {
@@ -455,10 +459,9 @@ new #[Title('Ladu')] class extends Component {
                 @endif
             </div>
 
-            <div class="grid gap-4 sm:grid-cols-3">
+            <div class="grid gap-4 sm:grid-cols-2">
                 <flux:input wire:model.live.debounce.300ms="brand" label="Tootja" placeholder="nt Bambu, eSun" list="material-brands" autocomplete="off" />
-                <flux:input wire:model.live.debounce.300ms="type" label="Materjal" placeholder="nt PETG" list="material-types" autocomplete="off" required />
-                <flux:input wire:model.live.debounce.300ms="line" label="Sari" placeholder="nt Matte, HF" autocomplete="off" />
+                <flux:input wire:model.live.debounce.300ms="type" label="Materjal" placeholder="nt PETG, PETG HF, PLA Matte" list="material-types" autocomplete="off" required />
             </div>
 
             <div>
@@ -484,7 +487,7 @@ new #[Title('Ladu')] class extends Component {
                                 <span class="inline-block size-6 shrink-0 rounded-full ring-1 ring-black/15" style="background-color: {{ $option['hex'] }}"></span>
                                 <span class="min-w-0">
                                     <span class="block truncate text-black">{{ $option['color'] }}</span>
-                                    <span class="block truncate text-xs text-pc-muted">{{ trim($option['line'].' '.$option['material']) }}</span>
+                                    <span class="block truncate text-xs text-pc-muted">{{ trim($option['material'].' '.$option['line']) }}</span>
                                 </span>
                             </button>
                         @endforeach

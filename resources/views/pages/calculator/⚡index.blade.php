@@ -648,7 +648,8 @@ new #[Title('Kalkulaator')] class extends Component {
         $type = mb_strtolower(trim($type));
         $color = strtolower(substr(trim($color), 0, 7));
 
-        $candidates = $this->materials->filter(fn (Material $m) => mb_strtolower($m->type ?: $m->name) === $type);
+        $candidates = $this->materials->filter(fn (Material $m) => mb_strtolower($m->type ?: $m->name) === $type)
+            ->whenEmpty(fn () => $this->materials->filter(fn (Material $m) => mb_strtolower($m->baseType()) === $type));
 
         return $candidates->sortBy(fn (Material $m) => [
             $color !== '' && $m->color_hex === $color ? 0 : 1,

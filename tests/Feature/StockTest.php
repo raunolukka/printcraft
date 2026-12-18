@@ -133,18 +133,28 @@ class StockTest extends TestCase
     {
         $this->actingAs(User::factory()->create());
 
+        // „PETG Basic“: Bambu nimekirjas on põhisari lihtsalt PETG
+        Livewire::test('pages::materials.index')
+            ->call('create')
+            ->set('brand', 'Bambu')
+            ->set('type', 'PETG Basic')
+            ->set('color_name', 'Black')
+            ->call('pickColor', 0)
+            ->assertSet('brand', 'Bambu Lab')
+            ->assertSet('type', 'PETG Basic')
+            ->assertSet('color_name', 'Black')
+            ->assertSet('color_hex', '#000000');
+
         $component = Livewire::test('pages::materials.index')
             ->call('create', '6975337037330')
             ->set('brand', 'Bambu')
-            ->set('type', 'PETG')
-            ->set('line', 'HF')
+            ->set('type', 'PETG HF')
             ->set('color_name', 'must')
             ->assertSee('Black');
 
         $component->call('pickColor', 0)
             ->assertSet('brand', 'Bambu Lab')
-            ->assertSet('line', 'HF')
-            ->assertSet('type', 'PETG')
+            ->assertSet('type', 'PETG HF')
             ->assertSet('color_name', 'Black')
             ->assertSet('color_hex', '#000000')
             ->set('roll_price', '25')
@@ -152,8 +162,9 @@ class StockTest extends TestCase
             ->assertHasNoErrors();
 
         $material = Material::where('ean', '6975337037330')->firstOrFail();
-        $this->assertSame('Bambu Lab HF PETG Black', $material->name);
+        $this->assertSame('Bambu Lab PETG HF Black', $material->name);
         $this->assertSame('#000000', $material->color_hex);
+        $this->assertSame(['Generic PETG'], array_values(array_diff($material->slicerFilaments(), [null])));
     }
 
     public function test_bad_and_duplicate_codes_are_refused(): void
