@@ -1,10 +1,12 @@
 /**
  * EAN-koodi skanner telefoni kaameraga (laoleht).
+ * Loeb EAN/UPC koode ja Code 128 koode, milles on EAN-number (kontrollnumber kontrollitakse serveris).
  * Kasutab brauseri enda BarcodeDetectorit, kui see on olemas (Android Chrome),
  * muidu ZXing WebAssembly versiooni (iPhone Safari, arvuti). Mõlemad kontrollivad kontrollnumbrit.
  * Varuvõimalus: „Pildista kood“ teeb tavalise foto ja loeb koodi sealt.
  */
-const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+// Mõnel karbil (nt SKU-sildiga) on sama EAN-number Code 128 ribakoodina
+const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'];
 
 let detectorPromise = null;
 
