@@ -9,7 +9,8 @@ async function pdfText(file) {
     ]);
     pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 
-    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+    const pdf = await task.promise;
     const pages = [];
 
     for (let number = 1; number <= pdf.numPages; number++) {
@@ -34,7 +35,7 @@ async function pdfText(file) {
         pages.push(rows.map((r) => r.items.sort((a, b) => a.x - b.x).map((i) => i.str.trim()).join(' ')).join('\n'));
     }
 
-    await pdf.destroy();
+    await task.destroy();
 
     return pages.join('\n');
 }
@@ -60,7 +61,8 @@ export function invoiceUpload() {
             try {
                 const text = await pdfText(file);
                 await this.$wire.importInvoice(text.slice(0, 200000), file.name);
-            } catch {
+            } catch (error) {
+                console.error('Arve PDF', error);
                 this.error = 'PDF-i ei saanud lugeda. Proovi uuesti.';
             } finally {
                 this.busy = false;

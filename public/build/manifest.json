@@ -141,7 +141,7 @@
     ]
   },
   "resources/css/app.css": {
-    "file": "assets/app-CPqLvBBZ.css",
+    "file": "assets/app-CNGjwl9W.css",
     "name": "app",
     "names": [
       "app.css"
@@ -150,7 +150,7 @@
     "isEntry": true
   },
   "resources/js/app.js": {
-    "file": "assets/app-BAVyMKWU.js",
+    "file": "assets/app-DJ4TSE-W.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
