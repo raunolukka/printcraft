@@ -250,6 +250,8 @@ class SlicerTest extends TestCase
         $presets = $slicer->presets(self::MACHINE, 'Generic ASA', new SliceOptions);
         $this->assertSame(['ASA'], $presets['filament']['filament_type']);
         $this->assertSame([self::MACHINE], $presets['filament']['compatible_printers']);
+        $this->assertSame('', $presets['machine']['inherits']);
+        $this->assertSame('', $presets['process']['inherits']);
     }
 
     public function test_unknown_filament_is_reported(): void

@@ -233,7 +233,9 @@ class Slicer
 
         $user = fn (array $preset, string $type, string $system) => array_replace($preset, [
             'name' => 'Printcraft '.$system,
-            'inherits' => $system,
+            // Profiil on juba täielikult lahti kirjutatud. OrcaSlicer prooviks päritavat profiili
+            // laadida oma kasutajakaustast ja ebaõnnestub, seega Orca puhul pärimist ei märgita.
+            'inherits' => $this->engine === self::ORCA ? '' : $system,
             'from' => 'User',
             'type' => $type,
         ]);
