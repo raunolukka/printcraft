@@ -35,6 +35,9 @@ new #[Title('Ladu')] class extends Component {
     /** Muudetav toode on arvelt loodud mustand: salvestamine kinnitab selle */
     public bool $editingDraft = false;
 
+    /** Muudetava toote hind tuleb ostude keskmisest (siis vormis hinda ei muudeta) */
+    public string $purchaseInfo = '';
+
     /** Mustandi ühendamine: mustandi id => olemasoleva toote id */
     public array $mergeInto = [];
 
@@ -197,10 +200,17 @@ new #[Title('Ladu')] class extends Component {
     /** Arverea seose muutmine valikust. */
     public function updatedLineMaterials(mixed $value, string $key): void
     {
-        $line = PurchaseInvoiceLine::where('purchase_invoice_id', $this->invoiceId)->findOrFail((int) $key);
+        $line = PurchaseInvoiceLine::with('invoice')->where('purchase_invoice_id', $this->invoiceId)->findOrFail((int) $key);
+        $previous = $line->material;
         $materialId = $value === '' ? null : Material::findOrFail((int) $value)->id;
         $line->update(['material_id' => $materialId]);
-        unset($this->invoice);
+
+        // Juba arvestatud arve: mõlema toote keskmine hind uuesti
+        if ($line->invoice->prices_applied_at) {
+            $previous?->recalculatePrice();
+            $line->refresh()->material?->recalculatePrice();
+        }
+        unset($this->invoice, $this->materials);
     }
 
     /** Hinnad arvelt; vastuvõtul ka kogused lattu. */
@@ -216,7 +226,7 @@ new #[Title('Ladu')] class extends Component {
             return;
         }
 
-        $parts = ["{$result['prices']} hinda uuendatud"];
+        $parts = ["{$result['prices']} toote keskmine hind uuendatud"];
         if ($receive) {
             $parts[] = "{$result['rolls']} rulli lattu";
         }
@@ -275,6 +285,10 @@ new #[Title('Ladu')] class extends Component {
         $this->resetValidation();
         $this->editingId = $material->id;
         $this->editingDraft = $material->is_draft;
+        $totals = $material->purchaseTotals();
+        $this->purchaseInfo = $totals['rolls'] > 0
+            ? "Ostude keskmine: {$totals['rolls']} rulli, {$totals['purchases']} ostu. Uus ost (arve või hinnaga vastuvõtt) muudab keskmist."
+            : '';
         $this->name = $material->name;
         $this->brand = (string) $material->brand;
         $this->line = (string) $material->line;
@@ -358,11 +372,18 @@ new #[Title('Ladu')] class extends Component {
         if ($this->editingId) {
             $material = Material::findOrFail($this->editingId);
             $confirmed = $material->is_draft;
+            if ($material->hasPurchasePrice()) {
+                // Hind tuleb ostude keskmisest, vormist seda üle ei kirjutata
+                unset($attributes['price_per_kg']);
+            }
             $material->update($attributes + ['is_draft' => false]);
+            $material->recalculatePrice();
         } else {
             $material = Material::create($attributes);
             if ((int) $data['initial_rolls'] > 0) {
-                $material->adjustStock((int) $data['initial_rolls'], auth()->user(), 'Lisatud lattu');
+                // Hinnaga vastuvõtt läheb keskmise hinna arvutusse
+                $rollPrice = $data['roll_price'] === null || $data['roll_price'] === '' ? null : (float) $data['roll_price'];
+                $material->adjustStock((int) $data['initial_rolls'], auth()->user(), 'Lisatud lattu', $rollPrice);
             }
             $this->scannedId = $material->id;
         }
@@ -454,7 +475,7 @@ new #[Title('Ladu')] class extends Component {
     {
         $this->resetValidation();
         $this->reset([
-            'editingId', 'editingDraft', 'name', 'brand', 'line', 'type', 'color_name', 'color_hex', 'ean', 'roll_grams', 'roll_price',
+            'editingId', 'editingDraft', 'purchaseInfo', 'name', 'brand', 'line', 'type', 'color_name', 'color_hex', 'ean', 'roll_grams', 'roll_price',
             'initial_rolls', 'description', 'slicer_filament', 'is_active',
         ]);
     }
@@ -614,12 +635,12 @@ new #[Title('Ladu')] class extends Component {
                 </div>
 
                 <p class="mt-3 text-xs text-pc-muted">
-                    Hind on rea lõppsumma jagatud kogusega (soodustus sees, käibemaks 0 %). Toote kilohinnaks jääb kõige uuema arve hind.
+                    Rulli hind on rea lõppsumma jagatud kogusega (soodustus sees, käibemaks 0 %). Toote kilohind on kõigi ostude keskmine, kingitused välja.
                     Seo iga rida õige laotootega. Kui toodet laos pole, tekib arve põhjal mustand, mille kinnitad allpool.
                 </p>
 
                 <div class="mt-3 flex flex-wrap gap-2">
-                    <flux:button wire:click="applyInvoice(false)" wire:loading.attr="disabled">Uuenda ainult hinnad</flux:button>
+                    <flux:button wire:click="applyInvoice(false)" wire:loading.attr="disabled">Arvesta hinnad, laoseis jääb</flux:button>
                     @unless ($invoice->received_at)
                         <flux:button variant="primary" wire:click="applyInvoice(true)" wire:confirm="Võtta kõik {{ $invoice->lines->sum('quantity') }} rulli lattu? Tee seda ainult siis, kui pakk on kohal ja rulle pole eraldi skannitud." wire:loading.attr="disabled">Võta tellimus lattu ({{ $invoice->lines->sum('quantity') }} rulli)</flux:button>
                     @endunless
@@ -808,11 +829,15 @@ new #[Title('Ladu')] class extends Component {
 
             <div class="grid gap-4 sm:grid-cols-3">
                 <flux:input wire:model="roll_grams" label="Rulli kaal, g" type="number" min="100" step="1" required />
-                <flux:input wire:model="roll_price" label="Rulli hind km-ta, €" type="number" min="0" step="0.01" />
+                <flux:input wire:model="roll_price" label="Rulli hind km-ta, €" type="number" min="0" step="0.01" :disabled="$purchaseInfo !== ''" />
                 @unless ($editingId)
                     <flux:input wire:model="initial_rolls" label="Rulle lattu" type="number" min="0" step="1" required />
                 @endunless
             </div>
+
+            @if ($purchaseInfo !== '')
+                <p class="-mt-3 text-xs text-pc-muted">{{ $purchaseInfo }}</p>
+            @endif
 
             <flux:input wire:model="ean" label="EAN-kood" inputmode="numeric" placeholder="tühi, kui rullil koodi pole" />
 

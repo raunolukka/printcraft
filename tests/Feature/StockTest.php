@@ -193,6 +193,34 @@ class StockTest extends TestCase
         $this->assertSame('Bambu PLA must 2000 g', $big->name);
     }
 
+    public function test_price_is_average_of_priced_receipts(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $material = Material::create(['brand' => 'eSun', 'type' => 'PETG', 'color_name' => 'Black', 'price_per_kg' => 30]);
+
+        // Hinnata vastuvõtt hinda ei muuda
+        $material->adjustStock(1);
+        $this->assertSame('30.00', $material->fresh()->price_per_kg);
+
+        $material->adjustStock(2, null, 'Vastuvõtt', 20);
+        $material->adjustStock(1, null, 'Vastuvõtt', 26);
+        $material->adjustStock(-1);
+
+        // (2 × 20 + 1 × 26) / 3 = 22
+        $material->refresh();
+        $this->assertSame('22.00', $material->price_per_kg);
+        $this->assertTrue($material->hasPurchasePrice());
+
+        // Vormist hinda üle ei kirjutata
+        Livewire::test('pages::materials.index')
+            ->call('edit', $material->id)
+            ->assertSet('roll_price', '22.00')
+            ->set('roll_price', '99')
+            ->call('save')
+            ->assertHasNoErrors();
+        $this->assertSame('22.00', $material->fresh()->price_per_kg);
+    }
+
     public function test_adjust_stock_refuses_negative(): void
     {
         $material = Material::create(['name' => 'PETG', 'type' => 'PETG']);

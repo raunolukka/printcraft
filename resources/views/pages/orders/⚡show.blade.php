@@ -331,8 +331,11 @@ new class extends Component {
                 @if ($customer->phone)<span class="ms-2">{{ $customer->phone }}</span>@endif
             </p>
         </div>
-        <div class="flex items-center gap-2">
-            <span class="inline-block size-2.5 rounded-full {{ $order->status->dotClass() }}"></span>
+        <div class="flex flex-wrap items-center gap-2">
+            @if ($items->isNotEmpty())
+                <flux:button icon="printer" :href="route('orders.delivery-note', $order)" target="_blank">Saateleht</flux:button>
+            @endif
+            <span class="ms-2 inline-block size-2.5 rounded-full {{ $order->status->dotClass() }}"></span>
             <flux:select wire:model.live="status" class="w-56" aria-label="Staatus">
                 @foreach (\App\Enums\OrderStatus::cases() as $case)
                     <flux:select.option :value="$case->value">{{ $case->label() }}</flux:select.option>

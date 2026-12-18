@@ -340,4 +340,28 @@ class OrdersTest extends TestCase
 
         $this->get(route('orders.index', ['staatus' => 'koik']))->assertOk()->assertSee('25/25');
     }
+    public function test_delivery_note_pdf_has_items_without_prices(): void
+    {
+        $order = $this->orderWithItem();
+        $this->get(route('orders.delivery-note', $order))->assertRedirect(route('login'));
+
+        $this->actingAs(User::factory()->create());
+        Livewire::test('pages::orders.show', ['order' => $order])->assertSee('Saateleht');
+
+        $response = $this->get(route('orders.delivery-note', $order));
+        $response->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringStartsWith('%PDF', $response->getContent());
+        // Failinimi kliendi keeles (Saateleht / Delivery note)
+        $this->assertStringContainsString($order->number.'.pdf', $response->headers->get('Content-Disposition'));
+        $this->assertSame(
+            ($order->customer->language === 'en' ? 'Delivery note ' : 'Saateleht ').$order->number.'.pdf',
+            \App\Support\Quotes\DeliveryNoteBuilder::fileName($order),
+        );
+
+        $lines = \App\Support\Quotes\DeliveryNoteBuilder::lines($order->fresh());
+        $this->assertSame([['name' => 'Kaablihoidik', 'materials' => 'PETG', 'quantity' => 75]], $lines);
+
+        // Ilma detailideta saatelehte pole
+        $this->get(route('orders.delivery-note', $this->order()))->assertNotFound();
+    }
 }

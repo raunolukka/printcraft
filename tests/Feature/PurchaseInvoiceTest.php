@@ -88,7 +88,7 @@ class PurchaseInvoiceTest extends TestCase
         $this->assertSame(1, PurchaseInvoice::count());
     }
 
-    public function test_receiving_adds_rolls_once_and_older_invoice_keeps_newer_price(): void
+    public function test_receiving_adds_rolls_once_and_price_is_average_of_purchases(): void
     {
         $user = User::factory()->create();
         $this->actingAs($user);
@@ -105,8 +105,10 @@ class PurchaseInvoiceTest extends TestCase
 
         $petg->refresh();
         $this->assertSame(12, $petg->stock_rolls);
-        $this->assertSame('7.12', $petg->price_per_kg);
-        $this->assertSame('BBLEU2622GI849258', $petg->price_source);
+        // Keskmine: 10 rulli à 7,121 (detsember) ja 12 rulli à 8,0617 (september) → 7,63 €/kg
+        $this->assertSame('7.63', $petg->price_per_kg);
+        $this->assertSame('Keskmine, 22 rulli', $petg->price_source);
+        $this->assertSame('2026-12-11', $petg->price_date->toDateString());
 
         $september = PurchaseInvoice::where('invoice_number', 'BBLEU2662TT02Q220')->firstOrFail();
         $this->assertNotNull($september->received_at);

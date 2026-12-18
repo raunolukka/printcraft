@@ -89,7 +89,8 @@ final class InvoiceImporter
     }
 
     /**
-     * Uuendab seotud toodete kilohinnad (uuem arve võidab) ja soovi korral võtab kogused lattu.
+     * Arvestab arve read toodete keskmisesse hinda ja soovi korral võtab kogused lattu.
+     * Kilohind = kõigi ostetud rullide hindade keskmine (kogusega kaalutud, kingitused välja).
      * Sidumata read saavad uue laotoote mustandi (värvitoon tootja nimekirjast), mille sisestaja kinnitab.
      *
      * @return array{prices: int, rolls: int, created: int}
@@ -101,9 +102,9 @@ final class InvoiceImporter
         }
 
         return DB::transaction(function () use ($invoice, $receive, $user) {
-            $prices = 0;
             $rolls = 0;
             $created = 0;
+            $touched = [];
 
             foreach ($invoice->lines()->get() as $line) {
                 $material = $line->material;
@@ -118,17 +119,7 @@ final class InvoiceImporter
                     $material->update(['supplier_sku' => $line->sku]);
                 }
 
-                $isNewer = $material->price_date === null || $invoice->invoice_date === null
-                    || $invoice->invoice_date->gte($material->price_date);
-
-                if (! $line->gift && (float) $line->unit_cost > 0 && $isNewer) {
-                    $material->update([
-                        'price_per_kg' => $line->pricePerKg(),
-                        'price_date' => $invoice->invoice_date,
-                        'price_source' => $invoice->invoice_number,
-                    ]);
-                    $prices++;
-                }
+                $touched[$material->id] = $material;
 
                 if ($receive && $line->quantity > 0) {
                     $material->adjustStock($line->quantity, $user, mb_substr("Arve {$invoice->invoice_number}", 0, 100));
@@ -141,6 +132,13 @@ final class InvoiceImporter
                 'received_at' => $receive ? now() : null,
                 'received_by' => $receive ? $user?->id : null,
             ], fn ($value) => $value !== null));
+
+            // Keskmine hind kõigi ostude põhjal (see arve on nüüd arvestatud)
+            $prices = 0;
+            foreach ($touched as $material) {
+                $material->refresh()->recalculatePrice();
+                $prices += $material->hasPurchasePrice() ? 1 : 0;
+            }
 
             return ['prices' => $prices, 'rolls' => $rolls, 'created' => $created];
         });
@@ -166,15 +164,6 @@ final class InvoiceImporter
             if ($target->supplier_sku === null && $draft->supplier_sku !== null) {
                 $updates['supplier_sku'] = $draft->supplier_sku;
             }
-            $draftIsNewer = $draft->price_per_kg !== null && ($target->price_date === null
-                || ($draft->price_date !== null && $draft->price_date->gte($target->price_date)));
-            if ($draftIsNewer) {
-                $updates += [
-                    'price_per_kg' => $draft->price_per_kg,
-                    'price_date' => $draft->price_date,
-                    'price_source' => $draft->price_source,
-                ];
-            }
             if ($target->color_hex === null && $draft->color_hex !== null) {
                 $updates['color_hex'] = $draft->color_hex;
             }
@@ -183,6 +172,9 @@ final class InvoiceImporter
             if ($updates !== []) {
                 $target->update($updates);
             }
+
+            // Mustandi ostud on nüüd selle toote omad: keskmine hind uuesti
+            $target->refresh()->recalculatePrice();
 
             return $target->refresh();
         });

@@ -96,9 +96,9 @@ class Material extends Model
      *
      * @throws RuntimeException kui laos pole piisavalt rulle
      */
-    public function adjustStock(int $change, ?User $user = null, ?string $note = null): StockMovement
+    public function adjustStock(int $change, ?User $user = null, ?string $note = null, ?float $unitCost = null): StockMovement
     {
-        return DB::transaction(function () use ($change, $user, $note) {
+        return DB::transaction(function () use ($change, $user, $note, $unitCost) {
             /** @var Material $locked */
             $locked = static::query()->lockForUpdate()->findOrFail($this->id);
 
@@ -110,13 +110,78 @@ class Material extends Model
             $locked->update(['stock_rolls' => $stock]);
             $this->setRawAttributes($locked->getAttributes(), true);
 
-            return $locked->movements()->create([
+            $movement = $locked->movements()->create([
                 'user_id' => $user?->id,
                 'change' => $change,
                 'stock_after' => $stock,
+                'unit_cost' => $change > 0 && $unitCost !== null && $unitCost > 0 ? round($unitCost, 4) : null,
                 'note' => $note,
             ]);
+
+            if ($movement->unit_cost !== null) {
+                $locked->recalculatePrice();
+                $this->setRawAttributes($locked->getAttributes(), true);
+            }
+
+            return $movement;
         });
+    }
+
+    /**
+     * Ostud, millest keskmine hind tuleb: vastuvõetud või hinnaks arvestatud arvete read
+     * (kingitused välja) ja käsitsi vastuvõtud, millel on rulli hind.
+     *
+     * @return array{rolls: int, cost: float, purchases: int, last: \Carbon\CarbonInterface|null}
+     */
+    public function purchaseTotals(): array
+    {
+        $lines = PurchaseInvoiceLine::query()
+            ->where('material_id', $this->id)
+            ->where('gift', false)
+            ->where('unit_cost', '>', 0)
+            ->whereHas('invoice', fn ($q) => $q->whereNotNull('prices_applied_at'))
+            ->with('invoice:id,invoice_date')
+            ->get();
+
+        $manual = $this->movements()->getQuery()->reorder()->whereNotNull('unit_cost')->where('change', '>', 0)->get();
+
+        // Tavaline kogum (mitte Eloquenti oma): sees on kuupäevad, mitte read
+        $dates = $lines->toBase()->map(fn (PurchaseInvoiceLine $l) => $l->invoice?->invoice_date)
+            ->merge($manual->toBase()->pluck('created_at')->all())
+            ->filter();
+
+        return [
+            'rolls' => (int) $lines->sum('quantity') + (int) $manual->sum('change'),
+            'cost' => (float) $lines->sum(fn (PurchaseInvoiceLine $l) => (float) $l->unit_cost * $l->quantity)
+                + (float) $manual->sum(fn (StockMovement $m) => (float) $m->unit_cost * $m->change),
+            'purchases' => $lines->count() + $manual->count(),
+            'last' => $dates->max(),
+        ];
+    }
+
+    /** Kas hind tuleb ostudest (siis käsitsi hinda ei muudeta). */
+    public function hasPurchasePrice(): bool
+    {
+        return $this->purchaseTotals()['rolls'] > 0;
+    }
+
+    /**
+     * Kilohind ostude keskmisest: kõigi ostetud rullide hinnad kogusega kaalutud.
+     * Kui oste pole, jääb käsitsi sisestatud hind.
+     */
+    public function recalculatePrice(): void
+    {
+        $totals = $this->purchaseTotals();
+        if ($totals['rolls'] <= 0) {
+            return;
+        }
+
+        $averageRoll = $totals['cost'] / $totals['rolls'];
+        $this->update([
+            'price_per_kg' => round($averageRoll / max(0.001, $this->roll_grams / 1000), 2),
+            'price_date' => $totals['last'],
+            'price_source' => mb_substr("Keskmine, {$totals['rolls']} rulli", 0, 40),
+        ]);
     }
 
     /** Nimi tootjast, materjalist ja värvist, näiteks „Bambu Lab PETG HF Dark Gray“. */

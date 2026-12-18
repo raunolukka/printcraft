@@ -14,9 +14,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $user_id
  * @property int $change
  * @property int $stock_after
+ * @property string|null $unit_cost rulli hind km-ta (käsitsi vastuvõtt)
  * @property string|null $note
  */
-#[Fillable(['material_id', 'user_id', 'change', 'stock_after', 'note'])]
+#[Fillable(['material_id', 'user_id', 'change', 'stock_after', 'unit_cost', 'note'])]
 class StockMovement extends Model
 {
     protected function casts(): array
@@ -24,6 +25,7 @@ class StockMovement extends Model
         return [
             'change' => 'integer',
             'stock_after' => 'integer',
+            'unit_cost' => 'decimal:4',
         ];
     }
 
