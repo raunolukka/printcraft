@@ -141,6 +141,7 @@ class DashboardTest extends TestCase
         $white = Material::create(['brand' => 'Bambu Lab', 'type' => 'PETG Basic', 'color_name' => 'White', 'price_per_kg' => 8]);
         $asa = Material::create(['brand' => 'Bambu Lab', 'type' => 'ASA', 'color_name' => 'Gray', 'price_per_kg' => 12.6, 'roll_grams' => 1000]);
         $noPrice = Material::create(['brand' => 'eSun', 'type' => 'PLA+', 'color_name' => 'White', 'roll_grams' => 750]);
+        $white->update(['type' => 'petg basic']);
         $draft = Material::create(['brand' => 'Bambu Lab', 'type' => 'TPU 75A', 'color_name' => 'Red', 'price_per_kg' => 24.03, 'is_draft' => true]);
         $black->adjustStock(10);
         $white->adjustStock(1);
@@ -164,7 +165,7 @@ class DashboardTest extends TestCase
         $this->assertSame(['PETG Basic', 'ASA', 'PLA+'], array_column($stats->byType(), 'label'));
         $this->assertSame(79.2, $stats->byType()[0]['value']);
         $this->assertSame('Bambu Lab PETG Basic Black', $stats->products()[0]['label']);
-        $this->assertSame(['Bambu Lab PLA Basic Pink', 'Bambu Lab PETG Basic White'], $stats->low()->pluck('name')->all());
+        $this->assertSame(['Bambu Lab PLA Basic Pink', 'Bambu Lab petg basic White'], $stats->low()->pluck('name')->all());
 
         $this->get(route('dashboard'))
             ->assertOk()

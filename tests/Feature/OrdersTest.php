@@ -273,4 +273,43 @@ class OrdersTest extends TestCase
         $this->assertSame('2026-12-20', $order->due_date->toDateString());
         $this->assertNotNull($order->answered_at);
     }
+    public function test_line_can_be_added_by_hand_without_calculator(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $order = $this->order();
+
+        Livewire::test('pages::orders.show', ['order' => $order])
+            ->assertSee('Lisa käsitsi')
+            ->call('addManualItem')
+            ->set('item_name', '3D-modelleerimine')
+            ->set('item_quantity', '3')
+            ->set('item_unit_price', '12.50')
+            ->set('item_cost', '10')
+            ->call('saveItem')
+            ->assertHasNoErrors()
+            ->assertSee('3D-modelleerimine');
+
+        $item = $order->items()->firstOrFail();
+        $this->assertTrue($item->isManual());
+        $this->assertSame('37.50', $item->total_price);
+        $this->assertSame('10.00', $item->cost);
+        $this->assertSame(12.5, $item->unitPrice());
+
+        Livewire::test('pages::orders.show', ['order' => $order])
+            ->call('editItem', $item->id)
+            ->assertSet('item_manual', true)
+            ->assertSet('item_unit_price', '12.5')
+            ->set('item_quantity', '4')
+            ->call('saveItem')
+            ->assertHasNoErrors();
+
+        $this->assertSame('50.00', $item->fresh()->total_price);
+        $this->assertSame(1, $order->items()->count());
+
+        // Hinna ja nimeta ei saa
+        Livewire::test('pages::orders.show', ['order' => $order])
+            ->call('addManualItem')
+            ->call('saveItem')
+            ->assertHasErrors(['item_name', 'item_unit_price']);
+    }
 }

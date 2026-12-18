@@ -36,6 +36,13 @@ new class extends Component {
     public string $item_actual_labor = '';
     public string $item_failed = '';
 
+    // Käsitsi rida (ilma kalkulaatorita): kogus, ühiku hind ja soovi korral kulu
+    public bool $item_manual = false;
+    public string $item_quantity = '1';
+    public string $item_unit_price = '';
+    public string $item_cost = '';
+    public string $item_note = '';
+
     // Pakkumine
     public int $quote_valid_days = 14;
     public string $quote_language = 'et';
@@ -113,6 +120,16 @@ new class extends Component {
         Flux::toast(variant: 'success', text: 'Tellimus salvestatud.');
     }
 
+    /** Uus rida ilma kalkulaatorita (nt modelleerimine, kättesaadud detail, transport). */
+    public function addManualItem(): void
+    {
+        $this->resetValidation();
+        $this->reset(['editingItemId', 'item_name', 'item_actual_labor', 'item_failed', 'item_quantity', 'item_unit_price', 'item_cost', 'item_note']);
+        $this->item_manual = true;
+
+        Flux::modal('item-form')->show();
+    }
+
     public function editItem(int $id): void
     {
         $item = $this->findItem($id);
@@ -122,12 +139,23 @@ new class extends Component {
         $this->item_name = $item->name;
         $this->item_actual_labor = (string) ($item->actual_labor_minutes ?? '');
         $this->item_failed = (string) ($item->failed_attempts ?? '');
+        $this->item_manual = $item->isManual();
+        $this->item_quantity = (string) $item->quantity;
+        $this->item_unit_price = (string) ($item->calculation['unit_price'] ?? number_format($item->unitPrice(), 2, '.', ''));
+        $this->item_cost = (float) $item->cost > 0 ? number_format((float) $item->cost, 2, '.', '') : '';
+        $this->item_note = (string) $item->materials;
 
         Flux::modal('item-form')->show();
     }
 
     public function saveItem(): void
     {
+        if ($this->item_manual) {
+            $this->saveManualItem();
+
+            return;
+        }
+
         $data = $this->validate([
             'item_name' => ['required', 'string', 'max:200'],
             'item_actual_labor' => ['nullable', 'integer', 'min:0', 'max:100000'],
@@ -144,6 +172,45 @@ new class extends Component {
 
         Flux::modal('item-form')->close();
         Flux::toast(variant: 'success', text: 'Detail salvestatud.');
+        unset($this->items);
+    }
+
+    private function saveManualItem(): void
+    {
+        $data = $this->validate([
+            'item_name' => ['required', 'string', 'max:200'],
+            'item_quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+            'item_unit_price' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'item_cost' => ['nullable', 'numeric', 'min:0', 'max:10000000'],
+            'item_note' => ['nullable', 'string', 'max:255'],
+        ], attributes: [
+            'item_name' => 'nimetus', 'item_quantity' => 'kogus', 'item_unit_price' => 'ühiku hind',
+            'item_cost' => 'kulu', 'item_note' => 'märkus',
+        ]);
+
+        $quantity = (int) $data['item_quantity'];
+        $values = [
+            'name' => $data['item_name'],
+            'quantity' => $quantity,
+            'total_price' => round((float) $data['item_unit_price'] * $quantity, 2),
+            'cost' => $data['item_cost'] === null || $data['item_cost'] === '' ? 0 : round((float) $data['item_cost'], 2),
+            'materials' => $data['item_note'] ?: null,
+        ];
+
+        // Ühiku hind jääb täpselt alles (kokku / kogus võib ümardamisel muutuda)
+        $values['calculation'] = ['manual' => true, 'unit_price' => round((float) $data['item_unit_price'], 4)];
+
+        if ($this->editingItemId) {
+            $this->findItem($this->editingItemId)->update($values);
+        } else {
+            $this->order->items()->create($values + [
+                'sort' => (int) $this->order->items()->max('sort') + 1,
+            ]);
+        }
+
+        Flux::modal('item-form')->close();
+        Flux::toast(variant: 'success', text: $this->editingItemId ? 'Rida salvestatud.' : 'Rida lisatud.');
+        $this->reset(['editingItemId', 'item_manual']);
         unset($this->items);
     }
 
@@ -257,11 +324,14 @@ new class extends Component {
             <div class="pc-sheet">
                 <div class="flex flex-wrap items-center justify-between gap-3 border-b border-pc-rule/70 px-5 py-3">
                     <h2 class="font-heading text-base font-semibold text-black">Detailid</h2>
-                    <flux:button size="sm" icon="calculator" :href="route('calculator.index', ['tellimus' => $order->id])" wire:navigate>Lisa detail kalkulaatoriga</flux:button>
+                    <div class="flex flex-wrap gap-2">
+                        <flux:button size="sm" icon="plus" wire:click="addManualItem">Lisa käsitsi</flux:button>
+                        <flux:button size="sm" icon="calculator" :href="route('calculator.index', ['tellimus' => $order->id])" wire:navigate>Lisa detail kalkulaatoriga</flux:button>
+                    </div>
                 </div>
 
                 @if ($items->isEmpty())
-                    <p class="px-5 py-6 text-sm text-pc-muted">Detaile pole veel. Arvuta hind kalkulaatoris ja salvesta see sellele tellimusele.</p>
+                    <p class="px-5 py-6 text-sm text-pc-muted">Detaile pole veel. Arvuta hind kalkulaatoris või lisa rida käsitsi (nimetus, kogus ja hind).</p>
                 @else
                     <div class="overflow-x-auto">
                         <table class="w-full text-sm tabular-nums">
@@ -284,7 +354,9 @@ new class extends Component {
                                     <tr wire:key="item-{{ $item->id }}">
                                         <td class="px-5 py-2">
                                             <span class="text-black">{{ $item->name }}</span>
-                                            @if ($item->materials)
+                                            @if ($item->isManual())
+                                                <span class="block text-xs text-pc-muted">{{ $item->materials ? $item->materials.', ' : '' }}käsitsi, {{ $eur($item->unitPrice()) }}/tk</span>
+                                            @elseif ($item->materials)
                                                 <span class="block text-xs text-pc-muted">{{ $item->materials }}, {{ $fmt($item->grams, 0) }} g</span>
                                             @endif
                                         </td>
@@ -301,8 +373,12 @@ new class extends Component {
                                             <flux:dropdown align="end">
                                                 <flux:button size="sm" variant="ghost" icon="ellipsis-horizontal" aria-label="Tegevused" />
                                                 <flux:menu>
-                                                    <flux:menu.item icon="pencil-square" wire:click="editItem({{ $item->id }})">Muuda ja märgi tegelik töö</flux:menu.item>
-                                                    <flux:menu.item icon="calculator" :href="route('calculator.index', ['tellimus' => $order->id, 'detail' => $item->id])" wire:navigate>Arvuta uuesti</flux:menu.item>
+                                                    @if ($item->isManual())
+                                                        <flux:menu.item icon="pencil-square" wire:click="editItem({{ $item->id }})">Muuda</flux:menu.item>
+                                                    @else
+                                                        <flux:menu.item icon="pencil-square" wire:click="editItem({{ $item->id }})">Muuda ja märgi tegelik töö</flux:menu.item>
+                                                        <flux:menu.item icon="calculator" :href="route('calculator.index', ['tellimus' => $order->id, 'detail' => $item->id])" wire:navigate>Arvuta uuesti</flux:menu.item>
+                                                    @endif
                                                     <flux:menu.separator />
                                                     <flux:menu.item icon="trash" variant="danger" wire:click="deleteItem({{ $item->id }})" wire:confirm="Eemaldada detail „{{ $item->name }}“?">Eemalda</flux:menu.item>
                                                 </flux:menu>
@@ -430,12 +506,26 @@ new class extends Component {
 
     <flux:modal name="item-form" class="w-full md:w-[30rem]">
         <form wire:submit="saveItem" class="space-y-5">
-            <flux:heading size="lg">Detail</flux:heading>
-            <flux:input wire:model="item_name" label="Nimetus pakkumisel" />
-            <div class="grid gap-4 sm:grid-cols-2">
-                <flux:input wire:model="item_actual_labor" label="Tegelik tööaeg, min" type="number" step="1" min="0" description="Seadistus ja järeltöötlus kokku" />
-                <flux:input wire:model="item_failed" label="Ebaõnnestunud plaate" type="number" step="1" min="0" description="Iga katse lisab ühe plaadi materjali ja masinaaja" />
-            </div>
+            <flux:heading size="lg">{{ $item_manual ? ($editingItemId ? 'Muuda rida' : 'Lisa rida käsitsi') : 'Detail' }}</flux:heading>
+            <flux:input wire:model="item_name" label="Nimetus pakkumisel" placeholder="{{ $item_manual ? 'nt 3D-modelleerimine, kinnitusklamber' : '' }}" />
+            @if ($item_manual)
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <flux:input wire:model.live.debounce.300ms="item_quantity" label="Kogus, tk" type="number" step="1" min="1" />
+                    <flux:input wire:model.live.debounce.300ms="item_unit_price" label="Ühiku hind km-ta, €" type="number" step="0.01" min="0" />
+                </div>
+                @if (is_numeric($item_quantity) && is_numeric($item_unit_price))
+                    <p class="-mt-2 text-sm text-zinc-700">Kokku km-ta: <span class="font-medium tabular-nums text-black">{{ \App\Support\Format::eur((int) $item_quantity * (float) $item_unit_price) }}</span></p>
+                @endif
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <flux:input wire:model="item_cost" label="Kulu kokku, €" type="number" step="0.01" min="0" description="Valikuline, marginaali jaoks" />
+                    <flux:input wire:model="item_note" label="Märkus" description="Valikuline, nt materjal (pakkumisele ei lähe)" />
+                </div>
+            @else
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <flux:input wire:model="item_actual_labor" label="Tegelik tööaeg, min" type="number" step="1" min="0" description="Seadistus ja järeltöötlus kokku" />
+                    <flux:input wire:model="item_failed" label="Ebaõnnestunud plaate" type="number" step="1" min="0" description="Iga katse lisab ühe plaadi materjali ja masinaaja" />
+                </div>
+            @endif
             <div class="flex justify-end gap-2">
                 <flux:modal.close>
                     <flux:button variant="ghost">Tühista</flux:button>

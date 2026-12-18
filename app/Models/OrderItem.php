@@ -62,6 +62,12 @@ class OrderItem extends Model
         return $this->belongsTo(Printer::class);
     }
 
+    /** Käsitsi lisatud rida (ilma kalkulaatorita). */
+    public function isManual(): bool
+    {
+        return (bool) ($this->calculation['manual'] ?? false);
+    }
+
     public function unitPrice(): float
     {
         return (float) $this->total_price / max(1, $this->quantity);
