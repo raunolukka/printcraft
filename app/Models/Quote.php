@@ -56,6 +56,14 @@ class Quote extends Model
         return $this->belongsTo(Order::class);
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
     public function fileName(): string
     {
         return ($this->language === 'en' ? 'Quotation-' : 'Hinnapakkumine-').$this->number.'.pdf';

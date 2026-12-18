@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Material;
+use App\Support\Slicer\BambuProfiles;
 use Flux\Flux;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Computed;
@@ -12,6 +13,7 @@ new #[Title('Materjalid')] class extends Component {
 
     public string $name = '';
     public string $description = '';
+    public string $slicer_filament = '';
     public string $price_per_kg = '';
     public bool $out_of_stock = false;
     public bool $is_active = true;
@@ -20,6 +22,19 @@ new #[Title('Materjalid')] class extends Component {
     public function materials()
     {
         return Material::query()->orderByDesc('is_active')->orderBy('name')->get();
+    }
+
+    /**
+     * Bambu Studio filamendid valikuks.
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function slicerFilaments(): array
+    {
+        $profiles = BambuProfiles::fromConfig();
+
+        return $profiles->available() ? $profiles->filamentBases() : [];
     }
 
     public function create(): void
@@ -36,6 +51,7 @@ new #[Title('Materjalid')] class extends Component {
         $this->editingId = $material->id;
         $this->name = $material->name;
         $this->description = (string) $material->description;
+        $this->slicer_filament = (string) $material->slicer_filament;
         $this->price_per_kg = (string) $material->price_per_kg;
         $this->out_of_stock = $material->out_of_stock;
         $this->is_active = $material->is_active;
@@ -48,6 +64,7 @@ new #[Title('Materjalid')] class extends Component {
         $data = $this->validate([
             'name' => ['required', 'string', 'max:50', Rule::unique('materials', 'name')->ignore($this->editingId)],
             'description' => ['nullable', 'string', 'max:255'],
+            'slicer_filament' => ['nullable', 'string', 'max:100'],
             'price_per_kg' => ['nullable', 'numeric', 'min:0', 'max:10000'],
             'out_of_stock' => ['boolean'],
             'is_active' => ['boolean'],
@@ -57,7 +74,7 @@ new #[Title('Materjalid')] class extends Component {
             'price_per_kg' => 'hind €/kg',
         ]);
 
-        foreach (['description', 'price_per_kg'] as $field) {
+        foreach (['description', 'slicer_filament', 'price_per_kg'] as $field) {
             if ($data[$field] === '') {
                 $data[$field] = null;
             }
@@ -92,7 +109,7 @@ new #[Title('Materjalid')] class extends Component {
     private function resetForm(): void
     {
         $this->resetValidation();
-        $this->reset(['editingId', 'name', 'description', 'price_per_kg', 'out_of_stock', 'is_active']);
+        $this->reset(['editingId', 'name', 'description', 'slicer_filament', 'price_per_kg', 'out_of_stock', 'is_active']);
     }
 }; ?>
 
@@ -118,6 +135,7 @@ new #[Title('Materjalid')] class extends Component {
         <flux:table.columns>
             <flux:table.column>Materjal</flux:table.column>
             <flux:table.column>Kasutusala</flux:table.column>
+            <flux:table.column>Bambu filament</flux:table.column>
             <flux:table.column align="end">Hind €/kg</flux:table.column>
             <flux:table.column align="center">Pole laos</flux:table.column>
             <flux:table.column></flux:table.column>
@@ -136,6 +154,7 @@ new #[Title('Materjalid')] class extends Component {
                         @endif
                     </flux:table.cell>
                     <flux:table.cell>{{ $material->description ?? '–' }}</flux:table.cell>
+                    <flux:table.cell>{{ $material->slicer_filament ?? '–' }}</flux:table.cell>
                     <flux:table.cell align="end">
                         @if ($material->price_per_kg === null)
                             <span class="text-amber-700">hind puudub</span>
@@ -158,7 +177,7 @@ new #[Title('Materjalid')] class extends Component {
                 </flux:table.row>
             @empty
                 <flux:table.row>
-                    <flux:table.cell colspan="5">Materjale pole veel lisatud.</flux:table.cell>
+                    <flux:table.cell colspan="6">Materjale pole veel lisatud.</flux:table.cell>
                 </flux:table.row>
             @endforelse
         </flux:table.rows>
@@ -175,6 +194,17 @@ new #[Title('Materjalid')] class extends Component {
             </div>
 
             <flux:input wire:model="description" label="Kasutusala" placeholder="nt välistingimused, autod" />
+
+            @if ($this->slicerFilaments)
+                <flux:select wire:model="slicer_filament" label="Bambu filament" description="Selle profiiliga slice'ib server kliendi mudeleid.">
+                    <flux:select.option value="">Puudub</flux:select.option>
+                    @foreach ($this->slicerFilaments as $filament)
+                        <flux:select.option :value="$filament">{{ $filament }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+            @else
+                <flux:input wire:model="slicer_filament" label="Bambu filament" placeholder="Bambu PETG Basic" />
+            @endif
 
             <div class="flex flex-wrap gap-6">
                 <flux:checkbox wire:model="out_of_stock" label="Pole laos" />

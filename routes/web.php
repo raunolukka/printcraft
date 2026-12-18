@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ModelFileController;
 use App\Http\Controllers\QuotePdfController;
 use Illuminate\Support\Facades\Route;
 
@@ -11,6 +12,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('tellimused', 'pages::orders.index')->name('orders.index');
     Route::livewire('tellimused/{order}', 'pages::orders.show')->name('orders.show');
     Route::get('pakkumised/{quote}/pdf', QuotePdfController::class)->name('quotes.pdf');
+    Route::get('mudelid/{token}/{file}', ModelFileController::class)->name('models.file');
     Route::livewire('kliendid', 'pages::customers.index')->name('customers.index');
     Route::livewire('kalkulaator', 'pages::calculator.index')->name('calculator.index');
     Route::livewire('printerid', 'pages::printers.index')->name('printers.index');

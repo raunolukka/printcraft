@@ -8,7 +8,9 @@ use App\Models\Order;
 use App\Models\PricingSetting;
 use App\Models\Quote;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Dompdf\Dompdf;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
 
@@ -80,15 +82,43 @@ class QuoteBuilder
 
     public static function render(Quote $quote): string
     {
-        $quote->loadMissing('order.customer');
+        $quote->loadMissing(['order.customer', 'creator']);
 
-        return Pdf::loadView('pdf.quote', [
+        // dompdf hoiab siin fondimõõdikuid, kaust peab olemas olema
+        File::ensureDirectoryExists(storage_path('fonts'));
+
+        $dompdf = Pdf::loadView('pdf.quote', [
             'quote' => $quote,
             'order' => $quote->order,
             'customer' => $quote->order->customer,
             'company' => PricingSetting::current(),
-            't' => QuoteTexts::for($quote->language),
+            't' => $texts = QuoteTexts::for($quote->language),
             'logo' => public_path('images/printcraft-logo-pdf.png'),
-        ])->setPaper('a4')->output();
+        ])->setPaper('a4')->getDomPDF();
+
+        $dompdf->render();
+        static::addPageNumbers($dompdf, $texts['page']);
+
+        return (string) $dompdf->output();
+    }
+
+    /**
+     * Lehenumbrid jaluse paremasse serva, ainult kui lehti on rohkem kui üks.
+     */
+    private static function addPageNumbers(Dompdf $dompdf, string $label): void
+    {
+        $canvas = $dompdf->getCanvas();
+
+        if ($canvas->get_page_count() < 2) {
+            return;
+        }
+
+        $metrics = $dompdf->getFontMetrics();
+        $font = $metrics->getFont('PC Sans') ?? $metrics->getFont('DejaVu Sans');
+        $text = $label.' {PAGE_NUM} / {PAGE_COUNT}';
+        $width = $metrics->getTextWidth($label.' 9 / 9', $font, 7.5);
+
+        // A4: 595,28 × 841,89 pt, parem veeris 18 mm = 51 pt
+        $canvas->page_text(595.28 - 51 - $width, 841.89 - 51, $text, $font, 7.5, [0.42, 0.42, 0.42]);
     }
 }

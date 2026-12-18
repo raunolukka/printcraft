@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $id
  * @property string $name
  * @property string|null $model
+ * @property string|null $slicer_profile
  * @property string|null $purchase_price
  * @property string $extra_costs
  * @property string $annual_maintenance
@@ -24,7 +25,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property bool $is_active
  */
 #[Fillable([
-    'name', 'model', 'purchase_price', 'extra_costs', 'annual_maintenance', 'lifetime_years',
+    'name', 'model', 'slicer_profile', 'purchase_price', 'extra_costs', 'annual_maintenance', 'lifetime_years',
     'utilization_percent', 'power_watts', 'build_x', 'build_y', 'build_z', 'notes', 'is_active',
 ])]
 class Printer extends Model

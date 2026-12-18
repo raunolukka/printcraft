@@ -7,13 +7,22 @@ use App\Models\PricingSetting;
 use App\Models\Printer;
 use App\Support\Format;
 use App\Support\Pricing\PriceCalculator;
+use App\Support\Slicer\BambuProfiles;
+use App\Support\Slicer\BambuSlicer;
+use App\Support\Slicer\SliceOptions;
+use App\Support\Slicer\SlicerException;
 use App\Support\ThreeMf\SliceInfo;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 new #[Title('Kalkulaator')] class extends Component {
+    use WithFileUploads;
+
     public ?int $printer_id = null;
 
     /** @var list<array{material_id: int|null, grams: string, label: string, color: string}> */
@@ -45,10 +54,36 @@ new #[Title('Kalkulaator')] class extends Component {
 
     public string $item_name = '';
 
+    /** Brauseris pööratud mudelid (STL), üleslaadimise ajal */
+    public array $uploads = [];
+
+    /** @var list<array{token: string, file: string, name: string, copies: int}> serverisse salvestatud mudelid */
+    public array $slice_models = [];
+
+    /** Slice'imise seaded (vt SliceOptions) */
+    public array $slicing = [
+        'layer_height' => '0.20',
+        'process' => '',
+        'walls' => '4',
+        'infill' => '15',
+        'pattern' => '',
+        'top_layers' => '',
+        'bottom_layers' => '',
+        'supports' => false,
+        'support_type' => 'normal(auto)',
+        'support_angle' => '',
+        'seam' => 'back',
+        'fuzzy_skin' => false,
+    ];
+
+    /** Viimase slice'i tulemus */
+    public ?array $slice_result = null;
+
     /** Sisendid, mis salvestatakse detaili juurde ja taastatakse „Arvuta uuesti“ korral */
     private const INPUTS = [
         'printer_id', 'lines', 'plates', 'print_hours', 'print_minutes', 'setup_minutes', 'post_minutes',
         'modeling_hours', 'extras', 'packaging', 'shipping', 'quantity', 'margin', 'custom_price', 'import',
+        'slice_models', 'slicing', 'slice_result',
     ];
 
     public function mount(): void
@@ -166,9 +201,228 @@ new #[Title('Kalkulaator')] class extends Component {
     /**
      * Brauser loeb 3MF-ist viilutamise andmed ja saadab need siia (vt resources/js/threemf.js).
      */
+    #[Computed]
+    public function slicerProfiles(): ?BambuProfiles
+    {
+        $profiles = BambuProfiles::fromConfig();
+
+        return $profiles->available() ? $profiles : null;
+    }
+
+    /**
+     * Valitud printeri Bambu protsessiprofiilid (kiht ja kvaliteet).
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function processProfiles(): array
+    {
+        $machine = $this->printer?->slicer_profile;
+        if (! $machine || ! $this->slicerProfiles?->has('machine', $machine)) {
+            return [];
+        }
+
+        return $this->slicerProfiles->processesFor($machine);
+    }
+
+    /** Printeri vahetamisel vali sama kihi ja kvaliteediga profiil uuelt printerilt. */
+    public function updatedPrinterId(): void
+    {
+        $current = (string) ($this->slicing['process'] ?? '');
+        if ($current === '' || in_array($current, $this->processProfiles, true)) {
+            return;
+        }
+
+        $prefix = explode(' @', $current)[0].' @';
+        $this->slicing['process'] = collect($this->processProfiles)->first(fn ($name) => str_starts_with($name, $prefix)) ?? '';
+    }
+
+    /**
+     * Brauseri 3D-vaatele: salvestatud mudelid allalaadimise aadressiga.
+     *
+     * @return list<array{url: string, name: string, copies: int}>
+     */
+    public function storedModels(): array
+    {
+        return array_map(fn (array $m) => [
+            'url' => route('models.file', ['token' => $m['token'], 'file' => $m['file']]),
+            'name' => $m['name'],
+            'copies' => (int) $m['copies'],
+        ], $this->slice_models);
+    }
+
+    /**
+     * Slice'ib mudelid serveris. Brauser on enne pööratud mudelid üles laadinud (uploads.N),
+     * või kasutatakse juba salvestatud mudeleid uute seadete või kogustega.
+     *
+     * @param  list<array{name?: string, copies?: int|string}>  $meta
+     */
+    public function sliceModels(array $meta, bool $uploaded): bool
+    {
+        $this->resetErrorBag('slicing');
+
+        if ($uploaded) {
+            $this->validate([
+                'uploads' => ['required', 'array', 'min:1', 'max:20'],
+                'uploads.*' => ['file', 'max:307200'],
+            ], [], ['uploads.*' => 'mudel']);
+
+            $token = (string) Str::uuid();
+            $models = [];
+            foreach (array_values($this->uploads) as $i => $upload) {
+                if (! str_ends_with(strtolower($upload->getClientOriginalName()), '.stl')) {
+                    $this->addError('slicing', 'Serverisse saab saata ainult STL-faile.');
+
+                    return false;
+                }
+                $file = "{$i}.stl";
+                $upload->storeAs("models/{$token}", $file, 'local');
+                $models[] = ['token' => $token, 'file' => $file, 'name' => '', 'copies' => 1];
+            }
+            $this->slice_models = $models;
+            $this->uploads = [];
+        }
+
+        if (count($meta) !== count($this->slice_models) || $this->slice_models === []) {
+            $this->addError('slicing', 'Mudeleid pole serveris. Lisa mudel uuesti.');
+
+            return false;
+        }
+
+        foreach ($this->slice_models as $i => $model) {
+            $this->slice_models[$i]['name'] = mb_substr(trim((string) ($meta[$i]['name'] ?? '')) ?: 'Mudel '.($i + 1), 0, 150);
+            $this->slice_models[$i]['copies'] = max(1, min(500, (int) ($meta[$i]['copies'] ?? 1)));
+        }
+
+        return $this->runSlice();
+    }
+
+    /** Slice'ib salvestatud mudelid uuesti (näiteks pärast seadete muutmist). */
+    public function reslice(): bool
+    {
+        $this->resetErrorBag('slicing');
+
+        return $this->slice_models !== [] && $this->runSlice();
+    }
+
+    public function forgetModel(int $index): void
+    {
+        if (isset($this->slice_models[$index])) {
+            array_splice($this->slice_models, $index, 1);
+        }
+        if ($this->slice_models === []) {
+            $this->slice_result = null;
+        }
+    }
+
+    private function runSlice(): bool
+    {
+        $printer = $this->printer;
+        $material = $this->materials->firstWhere('id', $this->lines[0]['material_id'] ?? null);
+
+        $problem = match (true) {
+            $printer === null => 'Vali printer.',
+            ! $printer->slicer_profile => "Printeril {$printer->name} pole Bambu Studio profiili. Slice'imine töötab praegu Bambu printeritega.",
+            $material === null => 'Vali esimesele filamendireale materjal.',
+            ! $material->slicer_filament => "Materjalil {$material->name} pole Bambu filamendiprofiili. Lisa see materjalide lehel.",
+            default => null,
+        };
+        if ($problem) {
+            $this->addError('slicing', $problem);
+
+            return false;
+        }
+
+        $this->validate([
+            'slicing.process' => ['nullable', 'string', 'max:150'],
+            'slicing.walls' => ['required', 'integer', 'between:1,20'],
+            'slicing.infill' => ['required', 'integer', 'between:0,100'],
+            'slicing.top_layers' => ['nullable', 'integer', 'between:0,50'],
+            'slicing.bottom_layers' => ['nullable', 'integer', 'between:0,50'],
+            'slicing.support_angle' => ['nullable', 'integer', 'between:0,90'],
+        ], [], [
+            'slicing.process' => 'profiil', 'slicing.walls' => 'seinte arv', 'slicing.infill' => 'täide',
+            'slicing.top_layers' => 'ülemised kihid', 'slicing.bottom_layers' => 'alumised kihid', 'slicing.support_angle' => 'toe nurk',
+        ]);
+
+        $models = [];
+        foreach ($this->slice_models as $model) {
+            $path = $this->modelPath($model);
+            if ($path === null) {
+                $this->addError('slicing', 'Mudeli faili ei leitud. Lisa mudel uuesti.');
+
+                return false;
+            }
+            $models[] = ['path' => $path, 'copies' => (int) $model['copies']];
+        }
+
+        $options = SliceOptions::fromArray($this->slicing);
+        $slicer = BambuSlicer::fromConfig();
+
+        if (! $slicer->available()) {
+            $this->addError('slicing', 'Bambu Studiot ei leitud. Kontrolli seadeid käsuga php artisan printcraft:slicer.');
+
+            return false;
+        }
+
+        try {
+            $names = $slicer->presets($printer->slicer_profile, $material->slicer_filament, $options)['names'];
+            $result = $slicer->slice($models, $printer->slicer_profile, $material->slicer_filament, $options);
+        } catch (SlicerException $e) {
+            $this->addError('slicing', $e->getMessage());
+
+            return false;
+        } catch (\RuntimeException $e) {
+            report($e);
+            $this->addError('slicing', $e->getMessage());
+
+            return false;
+        }
+
+        $seconds = (int) round($result->seconds());
+        $this->plates = (string) $result->plateCount();
+        $this->print_hours = (string) intdiv($seconds, 3600);
+        $this->print_minutes = (string) (int) round(($seconds % 3600) / 60);
+        $this->quantity = (string) array_sum(array_column($this->slice_models, 'copies'));
+        $this->lines = [[
+            'material_id' => $material->id,
+            'grams' => $this->number($result->grams()),
+            'label' => '',
+            'color' => '',
+        ]];
+        $this->import = null;
+        $this->slice_result = [...$result->toArray(), 'profiles' => $names, 'options' => $options->toArray()];
+
+        if ($this->item_name === '') {
+            $this->item_name = mb_substr(preg_replace('/[_\s]+/', ' ', $this->slice_models[0]['name']), 0, 200);
+        }
+
+        return true;
+    }
+
+    /**
+     * Salvestatud mudeli täielik tee või null, kui see pole lubatud või puudub.
+     *
+     * @param  array<string, mixed>  $model
+     */
+    private function modelPath(array $model): ?string
+    {
+        $token = (string) ($model['token'] ?? '');
+        $file = (string) ($model['file'] ?? '');
+
+        if (! Str::isUuid($token) || ! preg_match('/^\d{1,2}\.stl$/', $file)) {
+            return null;
+        }
+
+        $disk = Storage::disk('local');
+
+        return $disk->exists("models/{$token}/{$file}") ? $disk->path("models/{$token}/{$file}") : null;
+    }
+
     public function importSlice(string $sliceInfo, ?string $printerModel, string $fileName): void
     {
         $this->resetErrorBag('import');
+        $this->slice_result = null;
 
         try {
             $slice = SliceInfo::parse($sliceInfo);
@@ -208,7 +462,8 @@ new #[Title('Kalkulaator')] class extends Component {
         ];
 
         if ($this->item_name === '') {
-            $this->item_name = mb_substr(preg_replace('/\.3mf$/i', '', $this->import['file']), 0, 200);
+            $name = preg_replace('/(\.gcode)?\.3mf$/i', '', $this->import['file']);
+            $this->item_name = mb_substr(trim(preg_replace('/[_\s]+/', ' ', $name)), 0, 200);
         }
     }
 
@@ -232,7 +487,9 @@ new #[Title('Kalkulaator')] class extends Component {
                     'label' => (string) ($line['label'] ?? ''),
                     'color' => (string) ($line['color'] ?? ''),
                 ], $value)) : [$this->emptyLine()],
-                'import' => is_array($value) ? $value : null,
+                'import', 'slice_result' => is_array($value) ? $value : null,
+                'slice_models' => is_array($value) ? array_values(array_filter($value, fn ($m) => is_array($m) && $this->modelPath($m) !== null)) : [],
+                'slicing' => is_array($value) ? array_replace($this->slicing, array_intersect_key($value, $this->slicing)) : $this->slicing,
                 default => (string) $value,
             };
         }
@@ -437,9 +694,201 @@ new #[Title('Kalkulaator')] class extends Component {
     <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,0.75fr)]">
         {{-- Sisendid --}}
         <div class="pc-sheet divide-y divide-pc-rule/70">
+            {{-- Printer ja filament --}}
+            <div class="space-y-4 p-5">
+                <h2 class="font-heading text-base font-semibold text-black">Printer ja filament</h2>
+
+                <flux:select wire:model.live="printer_id" label="Printer">
+                    @foreach ($this->printers as $printer)
+                        @php $rate = $printer->hourlyRate($this->setting); @endphp
+                        <flux:select.option :value="$printer->id">
+                            {{ $printer->name }} — {{ $rate === null ? 'ostuhind puudub' : $fmt($rate).' €/h' }}
+                        </flux:select.option>
+                    @endforeach
+                </flux:select>
+
+                <div class="space-y-2">
+                    <flux:label>Filament</flux:label>
+                    @foreach ($lines as $i => $line)
+                        <div class="grid grid-cols-[minmax(0,1fr)_8rem_auto] items-end gap-2" wire:key="line-{{ $i }}">
+                            <flux:select wire:model.live="lines.{{ $i }}.material_id" placeholder="Vali materjal">
+                                @foreach ($this->materials as $material)
+                                    <flux:select.option :value="$material->id">
+                                        {{ $material->name }} — {{ $material->price_per_kg === null ? 'hind puudub' : $fmt($material->price_per_kg).' €/kg' }}{{ $material->out_of_stock ? ', otsas' : '' }}
+                                    </flux:select.option>
+                                @endforeach
+                            </flux:select>
+                            <flux:input wire:model.live.debounce.400ms="lines.{{ $i }}.grams" type="number" step="0.01" min="0" placeholder="g" aria-label="Grammid" />
+                            <flux:button variant="ghost" icon="x-mark" wire:click="removeLine({{ $i }})" aria-label="Eemalda rida" />
+                        </div>
+                        @if ($line['label'])
+                            <p class="-mt-1 flex items-center gap-1.5 text-xs text-pc-muted">
+                                Failis: {{ $line['label'] }}
+                                @if ($line['color'] ?? '')
+                                    <span class="inline-block size-3 rounded-full ring-1 ring-black/15" style="background-color: {{ $line['color'] }}" title="{{ $line['color'] }}"></span>
+                                @endif
+                            </p>
+                        @endif
+                    @endforeach
+                    <button type="button" wire:click="addLine" class="text-sm text-pc-muted underline underline-offset-4 hover:text-black">Lisa filament</button>
+                </div>
+            </div>
+
+            {{-- Kliendi mudel: 3D-vaade, asend ja slice'imine serveris --}}
+            @php
+                $volumes = $this->printers->mapWithKeys(fn ($p) => [$p->id => [(int) ($p->build_x ?: 256), (int) ($p->build_y ?: 256), (int) ($p->build_z ?: 256)]]);
+                $canSlice = $this->printer?->slicer_profile && $this->slicerProfiles;
+            @endphp
+            <div class="p-5" x-data="modelSlicer({ volumes: @js($volumes), stored: @js($this->storedModels()) })">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <h2 class="font-heading text-base font-semibold text-black">Kliendi mudel</h2>
+                    <span class="text-xs text-pc-muted">STL, 3MF või OBJ. Viilutatud Bambu 3MF loetakse otse.</span>
+                </div>
+
+                <div wire:ignore>
+                    <label
+                        x-show="! hasModels"
+                        class="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-8 text-center text-sm transition-colors"
+                        :class="dragging ? 'border-pc-700 bg-pc-canvas' : 'border-pc-rule hover:border-zinc-400'"
+                        x-on:dragover.prevent="dragging = true"
+                        x-on:dragleave.prevent="dragging = false"
+                        x-on:drop.prevent="drop($event)"
+                    >
+                        <input type="file" accept=".stl,.3mf,.obj" multiple class="sr-only" x-on:change="addFiles($event.target.files); $event.target.value = ''">
+                        <span x-show="! loading" class="text-zinc-700">Lohista siia kliendi fail või klõpsa, et fail valida</span>
+                        <span x-show="loading" x-cloak class="text-zinc-700">Avan mudelit…</span>
+                        <span class="mt-1 text-xs text-pc-muted">Mudel avaneb printeri plaadil. Pööra see õigesse asendisse ja slice'i serveris.</span>
+                    </label>
+
+                    <div x-show="hasModels" x-cloak class="mt-3 space-y-3"
+                        x-on:dragover.prevent="dragging = true"
+                        x-on:dragleave.prevent="dragging = false"
+                        x-on:drop.prevent="drop($event)">
+                        <div class="relative overflow-hidden rounded-xl border border-pc-rule" :class="dragging && 'ring-2 ring-pc-700'">
+                            <div x-ref="viewport" class="h-[clamp(18rem,42vh,32rem)] w-full cursor-crosshair"></div>
+                            <div class="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-3 p-3 text-xs">
+                                <span class="rounded-md bg-white/90 px-2 py-1 text-zinc-700">Klõpsa pinnal, mis peab jääma plaadi vastu. Lohista, et vaadet keerata.</span>
+                                <span class="rounded-md bg-white/90 px-2 py-1 tabular-nums" :class="fits ? 'text-zinc-700' : 'font-medium text-red-700'" x-show="dims">
+                                    <span x-text="dims"></span> mm<span x-show="! fits">, ei mahu printerisse</span>
+                                </span>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-sm text-pc-muted">Pööra 90°</span>
+                            <flux:button size="sm" x-on:click="rotate('x')">X</flux:button>
+                            <flux:button size="sm" x-on:click="rotate('y')">Y</flux:button>
+                            <flux:button size="sm" x-on:click="rotate('z')">Z</flux:button>
+                            <flux:button size="sm" variant="ghost" x-on:click="resetOrientation()">Algne asend</flux:button>
+                            <label class="ms-auto cursor-pointer text-sm text-pc-muted underline underline-offset-4 hover:text-black">
+                                <input type="file" accept=".stl,.3mf,.obj" multiple class="sr-only" x-on:change="addFiles($event.target.files); $event.target.value = ''">
+                                Lisa veel mudel
+                            </label>
+                        </div>
+
+                        <table class="w-full text-sm">
+                            <thead>
+                                <tr class="border-b border-pc-rule text-left text-xs text-pc-muted">
+                                    <th class="py-1.5 pe-3 font-medium">Mudel</th>
+                                    <th class="w-28 py-1.5 pe-3 font-medium">Koopiaid</th>
+                                    <th class="w-10 py-1.5"></th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-pc-rule/50">
+                                <template x-for="(model, index) in models" :key="model.id">
+                                    <tr :class="selected === index ? 'bg-pc-canvas' : ''">
+                                        <td class="py-1.5 pe-3">
+                                            <button type="button" class="text-left" :class="selected === index ? 'font-medium text-black' : 'text-zinc-700 hover:text-black'" x-on:click="select(index)" x-text="model.name"></button>
+                                            <span x-show="model.dirty" class="ms-2 text-xs text-pc-muted">muudetud</span>
+                                        </td>
+                                        <td class="py-1.5 pe-3">
+                                            <input type="number" min="1" max="500" step="1" x-model.number="model.copies" class="w-20 rounded-md border border-pc-rule px-2 py-1 text-sm tabular-nums" aria-label="Koopiaid">
+                                        </td>
+                                        <td class="py-1.5 text-right">
+                                            <button type="button" class="text-pc-muted hover:text-red-700" x-on:click="remove(index)" aria-label="Eemalda mudel">&times;</button>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p x-show="error" x-text="error" x-cloak class="mt-2 text-sm text-red-700"></p>
+                </div>
+
+                <div x-show="hasModels" x-cloak class="mt-5 space-y-4 border-t border-pc-rule/70 pt-4">
+                    <h3 class="font-heading text-sm font-semibold text-black">Slice'imise seaded</h3>
+
+                    @if (! $this->slicerProfiles)
+                        <p class="text-sm text-amber-800">Bambu Studio profiile ei leitud. Kontrolli seadeid käsuga <code>php artisan printcraft:slicer</code>.</p>
+                    @elseif (! $this->printer?->slicer_profile)
+                        <p class="text-sm text-amber-800">Printeril {{ $this->printer?->name }} pole Bambu Studio profiili. Vali allpool Bambu printer.</p>
+                    @endif
+
+                    <div class="grid gap-4 sm:grid-cols-3 2xl:grid-cols-7">
+                        <flux:select wire:model.live="slicing.process" label="Profiil (kiht ja kvaliteet)" class="sm:col-span-3 2xl:col-span-2">
+                            <flux:select.option value="">0,20 mm Standard (vaikimisi)</flux:select.option>
+                            @foreach ($this->processProfiles as $profile)
+                                <flux:select.option :value="$profile">{{ $profile }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                        <flux:input wire:model.live.debounce.400ms="slicing.walls" label="Seinu" type="number" min="1" max="20" step="1" />
+                        <flux:input wire:model.live.debounce.400ms="slicing.infill" label="Täide, %" type="number" min="0" max="100" step="1" />
+                        <flux:select wire:model.live="slicing.pattern" label="Täite muster">
+                            <flux:select.option value="">Profiili järgi</flux:select.option>
+                            @foreach (\App\Support\Slicer\SliceOptions::PATTERNS as $value => $label)
+                                <flux:select.option :value="$value">{{ $label }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                        <flux:input wire:model.live.debounce.400ms="slicing.top_layers" label="Ülemisi kihte" type="number" min="0" max="50" step="1" placeholder="profiil" />
+                        <flux:input wire:model.live.debounce.400ms="slicing.bottom_layers" label="Alumisi kihte" type="number" min="0" max="50" step="1" placeholder="profiil" />
+                    </div>
+
+                    <div class="grid items-end gap-4 sm:grid-cols-3 2xl:grid-cols-6">
+                        <flux:checkbox wire:model.live="slicing.supports" label="Tugistruktuurid" class="pb-2.5" />
+                        <flux:select wire:model.live="slicing.support_type" label="Toe tüüp" :disabled="! $slicing['supports']">
+                            @foreach (\App\Support\Slicer\SliceOptions::SUPPORT_TYPES as $value => $label)
+                                <flux:select.option :value="$value">{{ $label }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                        <flux:input wire:model.live.debounce.400ms="slicing.support_angle" label="Toe nurk, °" type="number" min="0" max="90" step="1" placeholder="profiil" :disabled="! $slicing['supports']" />
+                        <flux:select wire:model.live="slicing.seam" label="Õmblus">
+                            @foreach (\App\Support\Slicer\SliceOptions::SEAMS as $value => $label)
+                                <flux:select.option :value="$value">{{ $label }}</flux:select.option>
+                            @endforeach
+                        </flux:select>
+                        <flux:checkbox wire:model.live="slicing.fuzzy_skin" label="Fuzzy skin" class="pb-2.5" />
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-3">
+                        <flux:button variant="primary" x-on:click="slice()" x-bind:disabled="busy || {{ $canSlice ? 'false' : 'true' }}">
+                            <span x-show="! busy">Slice'i serveris</span>
+                            <span x-show="busy" x-cloak>Slice'in…</span>
+                        </flux:button>
+                        <span class="text-sm text-pc-muted">
+                            {{ $this->printer?->name }}, {{ $this->materials->firstWhere('id', $lines[0]['material_id'] ?? null)?->name ?? 'materjal valimata' }}
+                        </span>
+                    </div>
+                    @error('slicing') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
+                    @error('uploads') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
+                    @error('uploads.*') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
+
+                    @if ($slice_result)
+                        <div class="rounded-xl bg-pc-canvas px-4 py-3 text-sm">
+                            <p class="text-black">
+                                <span class="font-medium tabular-nums">{{ $fmt($slice_result['grams']) }} g</span>,
+                                <span class="tabular-nums">{{ $duration($slice_result['seconds']) }}</span>,
+                                {{ $slice_result['plates'] }} {{ $slice_result['plates'] === 1 ? 'plaat' : 'plaati' }},
+                                {{ $slice_result['objects'] }} detaili{{ $slice_result['support'] ? ', tugedega' : '' }}
+                            </p>
+                            <p class="mt-1 text-xs text-pc-muted">Profiilid {{ $slice_result['profiles']['process'] ?? '' }} ja {{ $slice_result['profiles']['filament'] ?? '' }}. Aeg, kaal ja kogus on kantud allpool kalkulaatorisse.</p>
+                        </div>
+                    @endif
+                </div>
+            </div>
+
             {{-- Bambu Studio fail --}}
             <div class="p-5" x-data="threeMfImport">
-                <h2 class="font-heading text-base font-semibold text-black">Bambu Studio fail</h2>
+                <h2 class="font-heading text-base font-semibold text-black">Või: viilutatud Bambu Studio fail</h2>
 
                 @if ($import)
                     <div class="mt-3 flex flex-wrap items-baseline justify-between gap-2 text-sm">
@@ -489,46 +938,6 @@ new #[Title('Kalkulaator')] class extends Component {
                 </label>
                 <p x-show="error" x-text="error" x-cloak class="mt-2 text-sm text-red-700"></p>
                 @error('import') <p class="mt-2 text-sm text-red-700">{{ $message }}</p> @enderror
-            </div>
-
-            {{-- Printer ja filament --}}
-            <div class="space-y-4 p-5">
-                <h2 class="font-heading text-base font-semibold text-black">Printer ja filament</h2>
-
-                <flux:select wire:model.live="printer_id" label="Printer">
-                    @foreach ($this->printers as $printer)
-                        @php($rate = $printer->hourlyRate($this->setting))
-                        <flux:select.option :value="$printer->id">
-                            {{ $printer->name }} — {{ $rate === null ? 'ostuhind puudub' : $fmt($rate).' €/h' }}
-                        </flux:select.option>
-                    @endforeach
-                </flux:select>
-
-                <div class="space-y-2">
-                    <flux:label>Filament</flux:label>
-                    @foreach ($lines as $i => $line)
-                        <div class="grid grid-cols-[minmax(0,1fr)_8rem_auto] items-end gap-2" wire:key="line-{{ $i }}">
-                            <flux:select wire:model.live="lines.{{ $i }}.material_id" placeholder="Vali materjal">
-                                @foreach ($this->materials as $material)
-                                    <flux:select.option :value="$material->id">
-                                        {{ $material->name }} — {{ $material->price_per_kg === null ? 'hind puudub' : $fmt($material->price_per_kg).' €/kg' }}{{ $material->out_of_stock ? ', otsas' : '' }}
-                                    </flux:select.option>
-                                @endforeach
-                            </flux:select>
-                            <flux:input wire:model.live.debounce.400ms="lines.{{ $i }}.grams" type="number" step="0.01" min="0" placeholder="g" aria-label="Grammid" />
-                            <flux:button variant="ghost" icon="x-mark" wire:click="removeLine({{ $i }})" aria-label="Eemalda rida" />
-                        </div>
-                        @if ($line['label'])
-                            <p class="-mt-1 flex items-center gap-1.5 text-xs text-pc-muted">
-                                Failis: {{ $line['label'] }}
-                                @if ($line['color'] ?? '')
-                                    <span class="inline-block size-3 rounded-full ring-1 ring-black/15" style="background-color: {{ $line['color'] }}" title="{{ $line['color'] }}"></span>
-                                @endif
-                            </p>
-                        @endif
-                    @endforeach
-                    <button type="button" wire:click="addLine" class="text-sm text-pc-muted underline underline-offset-4 hover:text-black">Lisa filament</button>
-                </div>
             </div>
 
             {{-- Aeg --}}

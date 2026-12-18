@@ -2,6 +2,7 @@
 
 use App\Models\PricingSetting;
 use App\Models\Printer;
+use App\Support\Slicer\BambuProfiles;
 use Flux\Flux;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
@@ -12,6 +13,7 @@ new #[Title('Printerid')] class extends Component {
 
     public string $name = '';
     public string $model = '';
+    public string $slicer_profile = '';
     public string $purchase_price = '';
     public string $extra_costs = '0';
     public string $annual_maintenance = '0';
@@ -23,6 +25,19 @@ new #[Title('Printerid')] class extends Component {
     public string $build_z = '';
     public string $notes = '';
     public bool $is_active = true;
+
+    /**
+     * Bambu Studio printeriprofiilid valikuks (tühi, kui Bambu Studiot ei leitud).
+     *
+     * @return list<string>
+     */
+    #[Computed]
+    public function slicerMachines(): array
+    {
+        $profiles = BambuProfiles::fromConfig();
+
+        return $profiles->available() ? $profiles->machines() : [];
+    }
 
     #[Computed]
     public function printers()
@@ -72,6 +87,7 @@ new #[Title('Printerid')] class extends Component {
         $this->editingId = $printer->id;
         $this->name = $printer->name;
         $this->model = (string) $printer->model;
+        $this->slicer_profile = (string) $printer->slicer_profile;
         $this->purchase_price = (string) $printer->purchase_price;
         $this->extra_costs = (string) $printer->extra_costs;
         $this->annual_maintenance = (string) $printer->annual_maintenance;
@@ -92,6 +108,7 @@ new #[Title('Printerid')] class extends Component {
         $data = $this->validate([
             'name' => ['required', 'string', 'max:100'],
             'model' => ['nullable', 'string', 'max:100'],
+            'slicer_profile' => ['nullable', 'string', 'max:150'],
             'purchase_price' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'extra_costs' => ['required', 'numeric', 'min:0', 'max:1000000'],
             'annual_maintenance' => ['required', 'numeric', 'min:0', 'max:1000000'],
@@ -106,6 +123,7 @@ new #[Title('Printerid')] class extends Component {
         ], attributes: [
             'name' => 'nimi',
             'model' => 'mudel',
+            'slicer_profile' => 'Bambu Studio profiil',
             'purchase_price' => 'ostuhind',
             'extra_costs' => 'lisakulud',
             'annual_maintenance' => 'hoolduskulu aastas',
@@ -119,7 +137,7 @@ new #[Title('Printerid')] class extends Component {
         ]);
 
         // Tühjad väljad andmebaasi NULL-ina
-        foreach (['model', 'purchase_price', 'build_x', 'build_y', 'build_z', 'notes'] as $field) {
+        foreach (['model', 'slicer_profile', 'purchase_price', 'build_x', 'build_y', 'build_z', 'notes'] as $field) {
             if ($data[$field] === '') {
                 $data[$field] = null;
             }
@@ -142,7 +160,7 @@ new #[Title('Printerid')] class extends Component {
     {
         $this->resetValidation();
         $this->reset([
-            'editingId', 'name', 'model', 'purchase_price', 'extra_costs', 'annual_maintenance',
+            'editingId', 'name', 'model', 'slicer_profile', 'purchase_price', 'extra_costs', 'annual_maintenance',
             'lifetime_years', 'utilization_percent', 'power_watts', 'build_x', 'build_y', 'build_z',
             'notes', 'is_active',
         ]);
@@ -222,6 +240,17 @@ new #[Title('Printerid')] class extends Component {
                 <flux:input wire:model="name" label="Nimi" required />
                 <flux:input wire:model="model" label="Mudel" />
             </div>
+
+            @if ($this->slicerMachines)
+                <flux:select wire:model="slicer_profile" label="Bambu Studio profiil" placeholder="Puudub (slice'imine pole võimalik)" description="Selle järgi slice'ib server kliendi mudeleid.">
+                    <flux:select.option value="">Puudub</flux:select.option>
+                    @foreach ($this->slicerMachines as $machine)
+                        <flux:select.option :value="$machine">{{ $machine }}</flux:select.option>
+                    @endforeach
+                </flux:select>
+            @else
+                <flux:input wire:model="slicer_profile" label="Bambu Studio profiil" placeholder="Bambu Lab H2S 0.4 nozzle" description="Bambu Studiot ei leitud, kirjuta profiili nimi käsitsi." />
+            @endif
 
             <div class="grid gap-4 sm:grid-cols-3">
                 <flux:input wire:model.live.blur="purchase_price" label="Ostuhind (€)" type="number" step="0.01" min="0" />

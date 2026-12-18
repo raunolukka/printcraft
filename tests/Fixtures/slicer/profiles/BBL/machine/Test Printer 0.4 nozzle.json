@@ -1,0 +1,16 @@
+{
+    "type": "machine",
+    "name": "Test Printer 0.4 nozzle",
+    "inherits": "fdm_machine_common",
+    "from": "system",
+    "instantiation": "true",
+    "printable_area": [
+        "0x0",
+        "256x0",
+        "256x256",
+        "0x256"
+    ],
+    "default_filament_profile": [
+        "Bambu PETG Basic @Test"
+    ]
+}

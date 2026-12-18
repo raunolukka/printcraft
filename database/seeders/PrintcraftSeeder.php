@@ -13,6 +13,20 @@ use Illuminate\Database\Seeder;
  */
 class PrintcraftSeeder extends Seeder
 {
+    /** Materjal => Bambu Studio filamendiprofiil */
+    private const FILAMENTS = [
+        'PLA' => 'Bambu PLA Basic',
+        'PETG' => 'Bambu PETG Basic',
+        'ABS' => 'Bambu ABS',
+        'ASA' => 'Bambu ASA',
+        'TPU' => 'Bambu TPU for AMS',
+        'PC' => 'Bambu PC',
+        'PA6-CF' => 'Bambu PA6-CF',
+        'PLA-CF' => 'Bambu PLA-CF',
+        'PPS-CF' => 'Bambu PPS-CF',
+        'PVA' => 'Bambu PVA',
+    ];
+
     public function run(): void
     {
         PricingSetting::current();
@@ -35,6 +49,9 @@ class PrintcraftSeeder extends Seeder
                 ['name' => $printer['name']],
                 [
                     'model' => $printer['model'],
+                    'slicer_profile' => in_array($printer['model'], ['H2D', 'H2S', 'P1S', 'P2S', 'P3C'], true)
+                        ? "Bambu Lab {$printer['model']} 0.4 nozzle"
+                        : null,
                     'build_x' => $printer['build'][0],
                     'build_y' => $printer['build'][1],
                     'build_z' => $printer['build'][2],
@@ -62,6 +79,7 @@ class PrintcraftSeeder extends Seeder
                 ['name' => $name],
                 [
                     'description' => $description,
+                    'slicer_filament' => self::FILAMENTS[$name] ?? null,
                     'price_per_kg' => $price,
                     'out_of_stock' => in_array($name, ['ASA', 'PA6-CF', 'PPS-CF'], true),
                 ],

@@ -10,11 +10,12 @@ use Illuminate\Database\Eloquent\Model;
  * @property int $id
  * @property string $name
  * @property string|null $description
+ * @property string|null $slicer_filament
  * @property string|null $price_per_kg
  * @property bool $out_of_stock
  * @property bool $is_active
  */
-#[Fillable(['name', 'description', 'price_per_kg', 'out_of_stock', 'is_active'])]
+#[Fillable(['name', 'description', 'slicer_filament', 'price_per_kg', 'out_of_stock', 'is_active'])]
 class Material extends Model
 {
     protected function casts(): array

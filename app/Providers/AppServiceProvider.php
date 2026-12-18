@@ -24,6 +24,12 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        // Kliendi mudelid (STL) võivad olla suured
+        config([
+            'livewire.temporary_file_upload.rules' => ['required', 'file', 'max:307200'],
+            'livewire.temporary_file_upload.max_upload_time' => 15,
+        ]);
     }
 
     /**

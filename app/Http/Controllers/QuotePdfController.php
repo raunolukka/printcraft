@@ -13,8 +13,9 @@ class QuotePdfController extends Controller
     {
         $disk = Storage::disk('local');
 
-        if (! $quote->pdf_path || ! $disk->exists($quote->pdf_path)) {
-            // PDF puudub (nt kustutatud): tee uuesti samadest salvestatud ridadest
+        if (! $quote->pdf_path || ! $disk->exists($quote->pdf_path) || app()->isLocal()) {
+            // PDF puudub või oleme arenduses (kujunduse muudatused paistavad kohe):
+            // tee uuesti samadest salvestatud ridadest
             $quote->pdf_path = "quotes/{$quote->number}.pdf";
             $disk->put($quote->pdf_path, QuoteBuilder::render($quote));
             $quote->save();

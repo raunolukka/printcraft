@@ -1,0 +1,54 @@
+{
+    "name": "Bambulab",
+    "version": "01.00.00.01",
+    "machine_list": [
+        {
+            "name": "fdm_machine_common",
+            "sub_path": "machine/fdm_machine_common.json"
+        },
+        {
+            "name": "Test Printer 0.4 nozzle",
+            "sub_path": "machine/Test Printer 0.4 nozzle.json"
+        },
+        {
+            "name": "Test Printer 0.4 nozzle template machine_start_gcode",
+            "sub_path": "machine/Test Printer 0.4 nozzle template machine_start_gcode.json"
+        }
+    ],
+    "process_list": [
+        {
+            "name": "fdm_process_common",
+            "sub_path": "process/fdm_process_common.json"
+        },
+        {
+            "name": "0.20mm Standard @Test",
+            "sub_path": "process/0.20mm Standard @Test.json"
+        },
+        {
+            "name": "0.16mm High Quality @Test",
+            "sub_path": "process/0.16mm High Quality @Test.json"
+        },
+        {
+            "name": "0.20mm Standard @Other",
+            "sub_path": "process/0.20mm Standard @Other.json"
+        }
+    ],
+    "filament_list": [
+        {
+            "name": "fdm_filament_pet",
+            "sub_path": "filament/fdm_filament_pet.json"
+        },
+        {
+            "name": "Bambu PETG Basic @Test",
+            "sub_path": "filament/Bambu PETG Basic @Test.json"
+        },
+        {
+            "name": "Bambu PETG Basic @Test 0.2 nozzle",
+            "sub_path": "filament/Bambu PETG Basic @Test 0.2 nozzle.json"
+        },
+        {
+            "name": "Generic PLA @Other",
+            "sub_path": "filament/Generic PLA @Other.json"
+        }
+    ]
+}
