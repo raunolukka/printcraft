@@ -71,18 +71,6 @@ class PrintcraftPagesTest extends TestCase
             ->assertHasErrors(['name' => 'unique']);
     }
 
-    public function test_material_stock_can_be_toggled(): void
-    {
-        $this->actingAs(User::factory()->create());
-        $material = Material::create(['name' => 'PETG', 'price_per_kg' => 25]);
-
-        Livewire::test('pages::materials.index')
-            ->call('toggleStock', $material->id)
-            ->assertSee('Pole laos');
-
-        $this->assertTrue($material->fresh()->out_of_stock);
-    }
-
     public function test_parameters_can_be_saved(): void
     {
         $this->actingAs(User::factory()->create());

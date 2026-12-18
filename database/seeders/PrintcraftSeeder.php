@@ -81,10 +81,11 @@ class PrintcraftSeeder extends Seeder
             Material::firstOrCreate(
                 ['name' => $name],
                 [
+                    'type' => $name,
                     'description' => $description,
                     'slicer_filament' => self::FILAMENTS[$name] ?? null,
                     'price_per_kg' => $price,
-                    'out_of_stock' => in_array($name, ['ASA', 'PA6-CF', 'PPS-CF'], true),
+                    'stock_rolls' => in_array($name, ['ASA', 'PA6-CF', 'PPS-CF'], true) ? 0 : 1,
                 ],
             );
         }

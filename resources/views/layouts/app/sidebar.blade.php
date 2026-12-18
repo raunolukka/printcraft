@@ -24,7 +24,7 @@
                         Printerid
                     </flux:sidebar.item>
                     <flux:sidebar.item icon="swatch" :href="route('materials.index')" :current="request()->routeIs('materials.*')" wire:navigate>
-                        Materjalid
+                        Ladu
                     </flux:sidebar.item>
                 </flux:sidebar.group>
 

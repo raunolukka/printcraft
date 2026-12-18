@@ -51,6 +51,12 @@
     "file": "assets/roboto-700-normal-YuyVweIx.woff",
     "src": "_roboto-700-normal-YuyVweIx.woff"
   },
+  "node_modules/barcode-detector/dist/es/ponyfill.js": {
+    "file": "assets/ponyfill-DxF6ELAF.js",
+    "name": "ponyfill",
+    "src": "node_modules/barcode-detector/dist/es/ponyfill.js",
+    "isDynamicEntry": true
+  },
   "node_modules/three/build/three.module.js": {
     "file": "assets/three.module-CeVBJVoU.js",
     "name": "three.module",
@@ -102,8 +108,21 @@
       "node_modules/three/build/three.module.js"
     ]
   },
+  "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm": {
+    "file": "assets/zxing_reader-xXr49bmf.wasm",
+    "src": "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"
+  },
+  "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm?url": {
+    "file": "assets/zxing_reader-CTTS0ko_.js",
+    "name": "zxing_reader",
+    "src": "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm?url",
+    "isDynamicEntry": true,
+    "assets": [
+      "assets/zxing_reader-xXr49bmf.wasm"
+    ]
+  },
   "resources/css/app.css": {
-    "file": "assets/app-CfcWwYG8.css",
+    "file": "assets/app-DL44tcDm.css",
     "name": "app",
     "names": [
       "app.css"
@@ -112,7 +131,7 @@
     "isEntry": true
   },
   "resources/js/app.js": {
-    "file": "assets/app-sWjDA3z-.js",
+    "file": "assets/app-ArDF6-Yo.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
@@ -122,7 +141,9 @@
       "node_modules/three/examples/jsm/loaders/STLLoader.js",
       "node_modules/three/examples/jsm/loaders/3MFLoader.js",
       "node_modules/three/examples/jsm/loaders/OBJLoader.js",
-      "node_modules/three/examples/jsm/exporters/STLExporter.js"
+      "node_modules/three/examples/jsm/exporters/STLExporter.js",
+      "node_modules/barcode-detector/dist/es/ponyfill.js",
+      "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm?url"
     ]
   },
   "resources/js/passkeys.js": {

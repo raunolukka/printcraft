@@ -194,7 +194,7 @@ new #[Title('Kalkulaator')] class extends Component {
     #[Computed]
     public function materials()
     {
-        return Material::active()->orderBy('name')->get();
+        return Material::active()->orderByRaw('coalesce(type, name)')->orderBy('name')->get();
     }
 
     /**
@@ -450,7 +450,7 @@ new #[Title('Kalkulaator')] class extends Component {
         $this->quantity = (string) max(1, $slice->totalObjects());
 
         $this->lines = array_map(fn (array $filament) => [
-            'material_id' => $this->matchMaterial($filament['type']),
+            'material_id' => $this->matchMaterial($filament['type'], $filament['color']),
             'grams' => $this->number($filament['grams']),
             'label' => $filament['type'],
             'color' => preg_match('/^#[0-9a-f]{6}([0-9a-f]{2})?$/i', $filament['color']) ? substr($filament['color'], 0, 7) : '',
@@ -640,11 +640,21 @@ new #[Title('Kalkulaator')] class extends Component {
         return array_values(array_unique($warnings));
     }
 
-    private function matchMaterial(string $type): ?int
+    /**
+     * 3MF-i filament → laos olev toode: sama materjal, eelistatult sama värv ja laos olemas.
+     */
+    private function matchMaterial(string $type, string $color = ''): ?int
     {
         $type = mb_strtolower(trim($type));
+        $color = strtolower(substr(trim($color), 0, 7));
 
-        return $this->materials->first(fn (Material $m) => mb_strtolower($m->name) === $type)?->id;
+        $candidates = $this->materials->filter(fn (Material $m) => mb_strtolower($m->type ?: $m->name) === $type);
+
+        return $candidates->sortBy(fn (Material $m) => [
+            $color !== '' && $m->color_hex === $color ? 0 : 1,
+            $m->stock_rolls > 0 ? 0 : 1,
+            $m->name,
+        ])->first()?->id;
     }
 
     private function matchPrinter(string $model): ?Printer
@@ -667,7 +677,7 @@ new #[Title('Kalkulaator')] class extends Component {
     private function emptyLine(): array
     {
         return [
-            'material_id' => $this->materials->firstWhere('name', 'PLA')?->id ?? $this->materials->first()?->id,
+            'material_id' => $this->matchMaterial('PLA') ?? $this->materials->first()?->id,
             'grams' => '0',
             'label' => '',
             'color' => '',
@@ -725,7 +735,7 @@ new #[Title('Kalkulaator')] class extends Component {
                             <flux:select wire:model.live="lines.{{ $i }}.material_id" placeholder="Vali materjal">
                                 @foreach ($this->materials as $material)
                                     <flux:select.option :value="$material->id">
-                                        {{ $material->name }} — {{ $material->price_per_kg === null ? 'hind puudub' : $fmt($material->price_per_kg).' €/kg' }}{{ $material->out_of_stock ? ', otsas' : '' }}
+                                        {{ $material->name }} — {{ $material->price_per_kg === null ? 'hind puudub' : $fmt($material->price_per_kg).' €/kg' }}, {{ $material->stock_rolls > 0 ? 'laos '.$material->stock_rolls : 'otsas' }}
                                     </flux:select.option>
                                 @endforeach
                             </flux:select>

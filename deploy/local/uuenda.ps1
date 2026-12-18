@@ -33,6 +33,7 @@ Run 'Vaated' { php artisan view:clear } | Out-Null
 if (-not (Test-Path 'storage\app\slicer-profiles\orca\Creality.json')) {
     Run 'OrcaSlicer profiilid' { php artisan printcraft:orca-profiles } | Out-Null
 }
+Run 'Paketid (npm install)' { npm install --no-audit --no-fund } | Out-Null
 Run 'Kujundus (npm run build)' { npm run build } | Out-Null
 $tests = Run 'Testid' { php artisan test }
 Run 'Printerid ja hinnaparameetrid serveri jaoks (siire.json)' { php artisan printcraft:siire eksport } | Out-Null

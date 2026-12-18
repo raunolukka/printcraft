@@ -1,0 +1,1 @@
+var e=`/build/assets/zxing_reader-xXr49bmf.wasm`;export{e as default};

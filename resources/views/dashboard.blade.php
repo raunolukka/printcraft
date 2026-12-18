@@ -162,14 +162,14 @@
 
         <section>
             <div class="mb-3 flex items-baseline justify-between">
-                <h3 class="font-heading text-base font-semibold text-black">Materjalid</h3>
+                <h3 class="font-heading text-base font-semibold text-black">Ladu</h3>
                 <a href="{{ route('materials.index') }}" wire:navigate class="text-sm text-pc-muted hover:text-black hover:underline">Muuda</a>
             </div>
             <div class="pc-sheet overflow-x-auto">
                 <table class="w-full text-sm tabular-nums">
                     <thead>
                         <tr class="border-b border-pc-rule text-left text-xs text-pc-muted">
-                            <th class="px-4 py-2 font-medium">Materjal</th>
+                            <th class="px-4 py-2 font-medium">Filament</th>
                             <th class="px-4 py-2 text-right font-medium">€/kg</th>
                             <th class="px-4 py-2 font-medium">Laos</th>
                         </tr>
@@ -181,8 +181,8 @@
                                 <td class="px-4 py-2 text-right {{ $material->price_per_kg === null ? 'text-amber-700' : 'text-black' }}">
                                     {{ $material->price_per_kg === null ? 'puudub' : Format::number($material->price_per_kg) }}
                                 </td>
-                                <td class="px-4 py-2 {{ $material->out_of_stock ? 'text-red-700' : 'text-zinc-600' }}">
-                                    {{ $material->out_of_stock ? 'otsas' : 'jah' }}
+                                <td class="px-4 py-2 {{ $material->stock_rolls > 0 ? 'text-zinc-600' : 'text-red-700' }}">
+                                    {{ $material->stock_rolls > 0 ? ($material->stock_rolls === 1 ? '1 rull' : $material->stock_rolls.' rulli') : 'otsas' }}
                                 </td>
                             </tr>
                         @endforeach

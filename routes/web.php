@@ -16,7 +16,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::livewire('kliendid', 'pages::customers.index')->name('customers.index');
     Route::livewire('kalkulaator', 'pages::calculator.index')->name('calculator.index');
     Route::livewire('printerid', 'pages::printers.index')->name('printers.index');
-    Route::livewire('materjalid', 'pages::materials.index')->name('materials.index');
+    Route::livewire('ladu', 'pages::materials.index')->name('materials.index');
+    Route::redirect('materjalid', '/ladu');
     Route::livewire('hinnaparameetrid', 'pages::parameters.edit')->name('parameters.edit');
 });
 

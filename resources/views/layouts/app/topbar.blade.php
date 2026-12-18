@@ -11,7 +11,7 @@
                 ['calculator.index', 'calculator.*', 'Kalkulaator'],
                 ['customers.index', 'customers.*', 'Kliendid'],
                 ['printers.index', 'printers.*', 'Printerid'],
-                ['materials.index', 'materials.*', 'Materjalid'],
+                ['materials.index', 'materials.*', 'Ladu'],
                 ['parameters.edit', 'parameters.*', 'Hinnaparameetrid'],
             ];
         @endphp
