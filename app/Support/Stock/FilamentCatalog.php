@@ -216,6 +216,22 @@ final class FilamentCatalog
         return $groups;
     }
 
+    /**
+     * Värvi sõnad võrdlemiseks: eesti sõnad inglise keelde (esimene vaste), liitsõnad osadeks,
+     * „grey“ = „gray“. Tootja enda värvinimed (nt „Jade“) jäävad.
+     *
+     * @return list<string>
+     */
+    public static function colorKeyTokens(string $value): array
+    {
+        $tokens = [];
+        foreach (self::colorGroups($value) as $group) {
+            $tokens[] = $group[0] === 'grey' ? 'gray' : $group[0];
+        }
+
+        return $tokens;
+    }
+
     /** @param  list<string>  $haystack */
     private static function anyStartsWith(array $haystack, string $needle): bool
     {

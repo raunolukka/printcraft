@@ -1,7 +1,7 @@
 {
     "name": "Printcraft",
     "short_name": "Printcraft",
-    "start_url": "/ladu",
+    "start_url": "/dashboard",
     "scope": "/",
     "display": "standalone",
     "background_color": "#000000",

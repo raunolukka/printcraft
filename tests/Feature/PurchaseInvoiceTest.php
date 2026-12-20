@@ -141,8 +141,8 @@ class PurchaseInvoiceTest extends TestCase
     {
         $user = User::factory()->create();
         $this->actingAs($user);
-        // Skannitud eestikeelse värviga: arve ei seo seda ise
-        $scanned = Material::create(['brand' => 'Bambu', 'type' => 'TPU 75A', 'color_name' => 'punane', 'ean' => '96385074']);
+        // Skannitud tootja nimekirjas puuduva värvinimega: arve ei seo seda ise
+        $scanned = Material::create(['brand' => 'Bambu', 'type' => 'TPU 75A', 'color_name' => 'tulipunane', 'ean' => '96385074']);
         $scanned->adjustStock(1);
 
         $component = Livewire::test('pages::materials.index')

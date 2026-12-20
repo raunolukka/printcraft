@@ -1,6 +1,6 @@
 /**
  * EAN-koodi skanner telefoni kaameraga (laoleht).
- * Loeb EAN/UPC koode ja Code 128 koode, milles on EAN-number (kontrollnumber kontrollitakse serveris).
+ * Loeb EAN/UPC koode ja Code 128 koode (EAN-number või tootja oma kood; kood kontrollitakse serveris).
  * Kasutab brauseri enda BarcodeDetectorit, kui see on olemas (Android Chrome),
  * muidu ZXing WebAssembly versiooni (iPhone Safari, arvuti). Mõlemad kontrollivad kontrollnumbrit.
  * Varuvõimalus: „Pildista kood“ teeb tavalise foto ja loeb koodi sealt.
@@ -48,7 +48,12 @@ async function createDetector() {
 }
 
 function firstCode(codes) {
-    return codes.map((c) => c.rawValue).find((value) => /^\d{8,14}$/.test(value)) ?? null;
+    const values = codes.map((c) => String(c.rawValue ?? '').trim()).filter(Boolean);
+
+    // EAN eelistatud; muidu tootja oma kood (nt Inslogicu 15-kohaline Code 128)
+    return values.find((value) => /^\d{8,14}$/.test(value))
+        ?? values.find((value) => /^[0-9A-Za-z][0-9A-Za-z\-./]{5,31}$/.test(value))
+        ?? null;
 }
 
 export function eanScanner() {

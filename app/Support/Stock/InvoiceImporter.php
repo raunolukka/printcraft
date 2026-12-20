@@ -41,7 +41,7 @@ final class InvoiceImporter
 
             foreach ($data['lines'] as $line) {
                 $invoice->lines()->create([
-                    'material_id' => self::match($line['sku'], $line['product'], $line['color'])?->id,
+                    'material_id' => self::match($line['sku'], $line['product'], $line['color'], $line['grams'])?->id,
                     'product' => mb_substr($line['product'], 0, 60),
                     'sku' => $line['sku'],
                     'color' => mb_substr($line['color'], 0, 60),
@@ -62,30 +62,28 @@ final class InvoiceImporter
     }
 
     /**
-     * Laotoode arverea jaoks: varem seotud SKU, siis tootja + materjal + värv.
-     * „PETG Basic“ arvel sobib ka laos olevaga, kelle materjal on lihtsalt „PETG“.
+     * Laotoode arverea jaoks: varem seotud SKU, siis sama toode tootja, materjali, värvi ja rulli kaalu järgi
+     * kirjapildist sõltumata („PETG Basic“ = „PETG“, „Black“ = „must“, „Bambu“ = „Bambu Lab“).
      */
-    public static function match(string $sku, string $product, string $color): ?Material
+    public static function match(string $sku, string $product, string $color, ?int $grams = null): ?Material
     {
-        $bySku = Material::where('supplier_sku', $sku)->orderByDesc('is_active')->first();
+        $bySku = Material::where('supplier_sku', $sku)->orderBy('is_draft')->orderByDesc('is_active')->first();
         if ($bySku) {
             return $bySku;
         }
 
-        $types = [mb_strtolower($product)];
-        if (preg_match('/^(.+)\s+basic$/i', $product, $m)) {
-            $types[] = mb_strtolower($m[1]);
+        $key = ProductKey::of('Bambu Lab', $product, $color, $grams);
+        if ($key === null) {
+            return null;
         }
-        $color = mb_strtolower(trim($color));
 
         return Material::query()
             ->where('brand', 'like', '%bambu%')
-            ->whereNull('supplier_sku')
+            ->orderBy('is_draft')
+            ->orderByDesc('is_active')
+            ->orderByDesc('stock_rolls')
             ->get()
-            ->filter(fn (Material $m) => in_array(mb_strtolower(trim((string) $m->type)), $types, true)
-                && mb_strtolower(trim((string) $m->color_name)) === $color)
-            ->sortByDesc('is_active')
-            ->first();
+            ->first(fn (Material $m) => ProductKey::of($m->brand, $m->type, $m->color_name, $grams === null ? null : $m->roll_grams) === $key);
     }
 
     /**
@@ -153,31 +151,7 @@ final class InvoiceImporter
             throw new RuntimeException('Ühendada saab ainult mustandit teise tootega.');
         }
 
-        return DB::transaction(function () use ($draft, $target, $user) {
-            if ($draft->stock_rolls > 0) {
-                $target->adjustStock($draft->stock_rolls, $user, mb_substr("Ühendatud: {$draft->name}", 0, 100));
-            }
-
-            \App\Models\PurchaseInvoiceLine::where('material_id', $draft->id)->update(['material_id' => $target->id]);
-
-            $updates = [];
-            if ($target->supplier_sku === null && $draft->supplier_sku !== null) {
-                $updates['supplier_sku'] = $draft->supplier_sku;
-            }
-            if ($target->color_hex === null && $draft->color_hex !== null) {
-                $updates['color_hex'] = $draft->color_hex;
-            }
-
-            $draft->delete();
-            if ($updates !== []) {
-                $target->update($updates);
-            }
-
-            // Mustandi ostud on nüüd selle toote omad: keskmine hind uuesti
-            $target->refresh()->recalculatePrice();
-
-            return $target->refresh();
-        });
+        return $draft->mergeInto($target, $user);
     }
 
     private static function createMaterial(string $product, string $color, int $grams): Material

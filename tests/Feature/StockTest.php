@@ -56,7 +56,7 @@ class StockTest extends TestCase
             ->assertHasNoErrors()
             ->assertSee('Bambu PETG must');
 
-        $material = Material::where('ean', '6971234567895')->firstOrFail();
+        $material = Material::findByEan('6971234567895');
         $this->assertSame('Bambu PETG must', $material->name);
         $this->assertSame('24.90', $material->price_per_kg);
         $this->assertSame('#1a1a1a', $material->color_hex);
@@ -161,7 +161,7 @@ class StockTest extends TestCase
             ->call('save')
             ->assertHasNoErrors();
 
-        $material = Material::where('ean', '6975337037330')->firstOrFail();
+        $material = Material::findByEan('6975337037330');
         $this->assertSame('Bambu Lab PETG HF Black', $material->name);
         $this->assertSame('#000000', $material->color_hex);
         $this->assertSame(['Generic PETG'], array_values(array_diff($material->slicerFilaments(), [null])));
@@ -181,7 +181,7 @@ class StockTest extends TestCase
             ->set('color_name', 'punane')
             ->set('ean', '96385074')
             ->call('save')
-            ->assertHasErrors(['ean' => 'unique']);
+            ->assertHasErrors('ean');
     }
 
     public function test_same_product_in_another_roll_size_gets_its_own_name(): void

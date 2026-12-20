@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Support\Stock\Ean;
+use App\Support\Stock\ProductKey;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -20,7 +22,7 @@ use RuntimeException;
  * @property string|null $type
  * @property string|null $color_name
  * @property string|null $color_hex
- * @property string|null $ean
+ * @property-read string|null $ean esimene EAN-kood (koodid on tabelis material_barcodes)
  * @property string|null $supplier_sku
  * @property \Carbon\CarbonImmutable|null $price_date
  * @property string|null $price_source
@@ -50,6 +52,9 @@ class Material extends Model
         'stock_rolls' => 0,
     ];
 
+    /** Loomisel antud EAN-kood: salvestatakse koodide tabelisse pärast toodet. */
+    private ?string $pendingEan = null;
+
     protected static function booted(): void
     {
         static::saving(function (Material $material) {
@@ -60,6 +65,14 @@ class Material extends Model
 
             if (! $material->exists || $material->isDirty('stock_rolls')) {
                 $material->out_of_stock = $material->stock_rolls <= 0;
+            }
+        });
+
+        static::saved(function (Material $material) {
+            if ($material->pendingEan !== null) {
+                $ean = $material->pendingEan;
+                $material->pendingEan = null;
+                $material->addBarcode($ean);
             }
         });
     }
@@ -83,6 +96,164 @@ class Material extends Model
     public function scopeActive(Builder $query): void
     {
         $query->where('is_active', true)->where('is_draft', false);
+    }
+
+    /** @return HasMany<MaterialBarcode, $this> */
+    public function barcodes(): HasMany
+    {
+        return $this->hasMany(MaterialBarcode::class)->orderBy('id');
+    }
+
+    /** Toode EAN-koodi järgi (ükskõik milline tootele lisatud kood). */
+    public static function findByEan(string $ean): ?self
+    {
+        return static::query()->whereHas('barcodes', fn ($q) => $q->where('ean', $ean))->first();
+    }
+
+    /** `ean` loomisel ja testides: kood läheb koodide tabelisse. */
+    public function setEanAttribute(?string $value): void
+    {
+        $this->pendingEan = filled($value) ? $value : null;
+    }
+
+    public function getEanAttribute(): ?string
+    {
+        if ($this->pendingEan !== null) {
+            return $this->pendingEan;
+        }
+
+        return $this->exists ? $this->barcodes->first()?->ean : null;
+    }
+
+    /**
+     * Lisab tootele EAN-koodi. Sama kood teisel tootel ei ole lubatud.
+     *
+     * @throws RuntimeException
+     */
+    public function addBarcode(string $code): MaterialBarcode
+    {
+        $ean = Ean::normalize($code) ?? throw new RuntimeException("Kood {$code} ei ole korrektne triipkood.");
+
+        $existing = MaterialBarcode::with('material')->where('ean', $ean)->first();
+        if ($existing && $existing->material_id !== $this->id) {
+            throw new RuntimeException("Kood {$ean} on juba tootel {$existing->material?->name}.");
+        }
+
+        $barcode = $existing ?? $this->barcodes()->create(['ean' => $ean]);
+        $this->unsetRelation('barcodes');
+
+        return $barcode;
+    }
+
+    /** Koodid ühel real näitamiseks. */
+    public function codesLabel(): string
+    {
+        $codes = $this->barcodes->pluck('ean');
+
+        return $codes->isEmpty() ? 'kood puudub' : $codes->join(', ');
+    }
+
+    /** Tunnus topelttoodete leidmiseks (tootja, materjal, värv ja rulli kaal kirjapildist sõltumata). */
+    public function productKey(): ?string
+    {
+        return ProductKey::of($this->brand, $this->type, $this->color_name, $this->roll_grams);
+    }
+
+    /** Laos juba olev sama toode (kinnitatud), kui see on olemas. */
+    public function duplicate(): ?self
+    {
+        $key = $this->productKey();
+        if ($key === null) {
+            return null;
+        }
+
+        return static::query()
+            ->where('is_draft', false)
+            ->whereNotNull('brand')
+            ->when($this->exists, fn ($q) => $q->whereKeyNot($this->getKey()))
+            ->orderByDesc('is_active')
+            ->orderByDesc('stock_rolls')
+            ->get()
+            ->first(fn (Material $other) => $other->productKey() === $key);
+    }
+
+    /**
+     * Liidab selle toote teise külge: rullid, koodid, ostud, laoajalugu ja kalkulatsioonid
+     * lähevad sinna, see toode kustub. Keskmine hind arvutatakse kõigi ostude põhjal uuesti.
+     */
+    public function mergeInto(Material $target, ?User $user = null): Material
+    {
+        if ($this->is($target)) {
+            throw new RuntimeException('Toodet ei saa iseendaga liita.');
+        }
+
+        return DB::transaction(function () use ($target, $user) {
+            /** @var Material $source */
+            $source = static::query()->lockForUpdate()->findOrFail($this->id);
+            /** @var Material $target */
+            $target = static::query()->lockForUpdate()->findOrFail($target->id);
+
+            MaterialBarcode::where('material_id', $source->id)->update(['material_id' => $target->id]);
+            PurchaseInvoiceLine::where('material_id', $source->id)->update(['material_id' => $target->id]);
+            StockMovement::where('material_id', $source->id)->update(['material_id' => $target->id]);
+            self::remapCalculations($source->id, $target->id);
+
+            $fill = [];
+            foreach (['supplier_sku', 'color_hex', 'description', 'slicer_filament'] as $field) {
+                if (blank($target->{$field}) && filled($source->{$field})) {
+                    $fill[$field] = $source->{$field};
+                }
+            }
+            if ($target->price_per_kg === null && $source->price_per_kg !== null) {
+                $fill += [
+                    'price_per_kg' => $source->price_per_kg,
+                    'price_date' => $source->price_date,
+                    'price_source' => $source->price_source,
+                ];
+            }
+
+            $rolls = $source->stock_rolls;
+            $name = $source->name;
+            $source->delete();
+
+            // Salvestamine arvutab ka nime uuesti (topelttoote järelliide „1000 g“ kaob)
+            $target->fill($fill + ['stock_rolls' => $target->stock_rolls + $rolls])->save();
+
+            if ($rolls !== 0) {
+                $target->movements()->create([
+                    'user_id' => $user?->id,
+                    'change' => 0,
+                    'stock_after' => $target->stock_rolls,
+                    'note' => mb_substr("Liidetud: {$name}, {$rolls} rulli", 0, 100),
+                ]);
+            }
+
+            $target->recalculatePrice();
+
+            return $target->refresh();
+        });
+    }
+
+    /** Tellimuste kalkulatsioonides viitab materjal uuele tootele. */
+    private static function remapCalculations(int $from, int $to): void
+    {
+        $remap = function (mixed $value) use (&$remap, $from, $to): mixed {
+            if (! is_array($value)) {
+                return $value;
+            }
+            foreach ($value as $key => $item) {
+                $value[$key] = $key === 'material_id' && (int) $item === $from && $item !== null ? $to : $remap($item);
+            }
+
+            return $value;
+        };
+
+        OrderItem::query()->where('calculation', 'like', '%material_id%')->each(function (OrderItem $item) use ($remap) {
+            $calculation = $remap($item->calculation);
+            if ($calculation !== $item->calculation) {
+                $item->update(['calculation' => $calculation]);
+            }
+        });
     }
 
     /** @return HasMany<StockMovement, $this> */
