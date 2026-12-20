@@ -901,7 +901,7 @@ new #[Title('Ladu')] class extends Component {
     {{-- Ostuarved --}}
     <div class="pc-sheet mb-6 p-4 sm:p-5" x-data="invoiceUpload">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 class="font-heading text-base font-semibold text-black">Bambu arved</h2>
+            <h2 class="font-heading text-base font-semibold text-black">Ostuarved</h2>
             <span class="text-xs text-pc-muted">Hinnad ja kogused arvelt. PDF loetakse sinu seadmes, serverisse läheb ainult tekst.</span>
         </div>
 
@@ -913,7 +913,7 @@ new #[Title('Ladu')] class extends Component {
             x-on:drop.prevent="drop($event)"
         >
             <input type="file" accept="application/pdf,.pdf" class="sr-only" x-on:change="load($event.target.files[0]); $event.target.value = ''">
-            <span x-show="! busy" class="text-zinc-700">Lohista siia Bambu arve (PDF) või klõpsa, et fail valida</span>
+            <span x-show="! busy" class="text-zinc-700">Lohista siia Bambu Labi või Creality arve (PDF) või klõpsa, et fail valida</span>
             <span x-show="busy" x-cloak class="text-zinc-700">Loen arvet…</span>
         </label>
         <p x-show="error" x-text="error" x-cloak class="mt-2 text-sm text-red-700"></p>
@@ -923,9 +923,9 @@ new #[Title('Ladu')] class extends Component {
             <div class="mt-4 rounded-xl border border-pc-rule p-3 sm:p-4">
                 <div class="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                        <p class="font-heading text-base font-semibold text-black">Arve {{ $invoice->invoice_number }}</p>
+                        <p class="font-heading text-base font-semibold text-black">{{ $invoice->supplier }} arve {{ $invoice->invoice_number }}</p>
                         <p class="text-xs text-pc-muted">
-                            {{ $invoice->invoice_date?->format('d.m.Y') }} · tellimus {{ $invoice->order_number }} · kokku {{ \App\Support\Format::eur($invoice->total) }}
+                            {{ $invoice->invoice_date?->format('d.m.Y') }}@if ($invoice->order_number) · tellimus {{ $invoice->order_number }}@endif · kokku {{ \App\Support\Format::eur($invoice->total) }}
                             @if ($invoice->received_at) · <span class="text-black">lattu võetud {{ $invoice->received_at->timezone('Europe/Tallinn')->format('d.m H:i') }}</span>
                             @elseif ($invoice->prices_applied_at) · hinnad uuendatud @endif
                         </p>
@@ -969,7 +969,7 @@ new #[Title('Ladu')] class extends Component {
                 </div>
 
                 <p class="mt-3 text-xs text-pc-muted">
-                    Rulli hind on rea lõppsumma jagatud kogusega (soodustus sees, käibemaks 0 %). Toote kilohind on kõigi ostude keskmine, kingitused välja.
+                    Rulli hind on rea lõppsumma jagatud kogusega (soodustus sees, ilma käibemaksuta). Toote kilohind on kõigi ostude keskmine, kingitused välja.
                     Seo iga rida õige laotootega. Kui toodet laos pole, tekib arve põhjal mustand, mille kinnitad allpool.
                 </p>
 
@@ -985,7 +985,7 @@ new #[Title('Ladu')] class extends Component {
                 @foreach ($this->invoices as $item)
                     <li class="flex flex-wrap items-center justify-between gap-2 py-2">
                         <button type="button" wire:click="openInvoice({{ $item->id }})" class="text-left text-black hover:underline">
-                            {{ $item->invoice_number }}
+                            {{ $item->supplier }} {{ $item->invoice_number }}
                             <span class="text-pc-muted">· {{ $item->invoice_date?->format('d.m.Y') }} · {{ $item->lines_count }} rida</span>
                         </button>
                         <span class="text-xs {{ $item->received_at ? 'text-black' : 'text-pc-muted' }}">
@@ -1259,7 +1259,7 @@ new #[Title('Ladu')] class extends Component {
             <div>
                 <flux:heading size="lg">{{ $editingDraft ? 'Kontrolli ja kinnita toode' : ($editingId ? 'Muuda toodet' : ($ean !== '' ? 'Uus toode' : 'Lisa toode')) }}</flux:heading>
                 @if ($editingDraft)
-                    <flux:text class="mt-1">Toode tekkis Bambu arvelt. Kontrolli nimi, värv ja hind, lisa EAN-kood, kui see on sul käepärast, ja salvesta.</flux:text>
+                    <flux:text class="mt-1">Toode tekkis ostuarvelt. Kontrolli nimi, värv ja hind, lisa triipkood, kui see on sul käepärast, ja salvesta.</flux:text>
                 @endif
                 @if (! $editingId && $ean !== '')
                     <flux:text class="mt-1">Koodi {{ $ean }} pole veel laos. Täida andmed üks kord, edaspidi tunneb rakendus selle ära.</flux:text>

@@ -17,7 +17,7 @@ final class InvoiceImporter
     /** @return array{invoice: PurchaseInvoice, created: bool} */
     public static function import(string $text, ?string $fileName, ?User $user): array
     {
-        $data = BambuInvoice::parse($text);
+        $data = SupplierInvoice::parse($text);
 
         if ($data['lines'] === []) {
             throw new RuntimeException("Arvel {$data['invoice_number']} pole filamenti.");
@@ -30,7 +30,7 @@ final class InvoiceImporter
 
         $invoice = DB::transaction(function () use ($data, $fileName, $user) {
             $invoice = PurchaseInvoice::create([
-                'supplier' => 'Bambu Lab',
+                'supplier' => $data['supplier'],
                 'invoice_number' => $data['invoice_number'],
                 'order_number' => $data['order_number'],
                 'invoice_date' => $data['invoice_date'],
@@ -41,7 +41,7 @@ final class InvoiceImporter
 
             foreach ($data['lines'] as $line) {
                 $invoice->lines()->create([
-                    'material_id' => self::match($line['sku'], $line['product'], $line['color'], $line['grams'])?->id,
+                    'material_id' => self::match($line['sku'], $line['product'], $line['color'], $line['grams'], $data['supplier'])?->id,
                     'product' => mb_substr($line['product'], 0, 60),
                     'sku' => $line['sku'],
                     'color' => mb_substr($line['color'], 0, 60),
@@ -65,20 +65,22 @@ final class InvoiceImporter
      * Laotoode arverea jaoks: varem seotud SKU, siis sama toode tootja, materjali, värvi ja rulli kaalu järgi
      * kirjapildist sõltumata („PETG Basic“ = „PETG“, „Black“ = „must“, „Bambu“ = „Bambu Lab“).
      */
-    public static function match(string $sku, string $product, string $color, ?int $grams = null): ?Material
+    public static function match(string $sku, string $product, string $color, ?int $grams = null, string $brand = 'Bambu Lab'): ?Material
     {
         $bySku = Material::where('supplier_sku', $sku)->orderBy('is_draft')->orderByDesc('is_active')->first();
         if ($bySku) {
             return $bySku;
         }
 
-        $key = ProductKey::of('Bambu Lab', $product, $color, $grams);
+        $key = ProductKey::of($brand, $product, $color, $grams);
         if ($key === null) {
             return null;
         }
+        $brandKey = strtok($key, '|');
 
         return Material::query()
-            ->where('brand', 'like', '%bambu%')
+            ->whereNotNull('brand')
+            ->where('brand', 'like', '%'.$brandKey.'%')
             ->orderBy('is_draft')
             ->orderByDesc('is_active')
             ->orderByDesc('stock_rolls')
@@ -108,7 +110,7 @@ final class InvoiceImporter
                 $material = $line->material;
 
                 if ($material === null) {
-                    $material = self::createMaterial($line->product, $line->color, $line->grams);
+                    $material = self::createMaterial($invoice->supplier, $line->product, $line->color, $line->grams);
                     $line->update(['material_id' => $material->id]);
                     $created++;
                 }
@@ -154,13 +156,13 @@ final class InvoiceImporter
         return $draft->mergeInto($target, $user);
     }
 
-    private static function createMaterial(string $product, string $color, int $grams): Material
+    private static function createMaterial(string $brand, string $product, string $color, int $grams): Material
     {
-        $catalog = collect(FilamentCatalog::search('Bambu Lab', $product, $color, 50))
+        $catalog = collect(FilamentCatalog::search($brand, $product, $color, 50))
             ->first(fn (array $option) => strcasecmp($option['color'], $color) === 0);
 
         return Material::create([
-            'brand' => 'Bambu Lab',
+            'brand' => $brand,
             'type' => $product,
             'color_name' => $color ?: null,
             'color_hex' => $catalog['hex'] ?? null,

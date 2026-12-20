@@ -52,7 +52,7 @@ export function invoiceUpload() {
                 return;
             }
             if (! /\.pdf$/i.test(file.name)) {
-                this.error = 'Vali PDF-fail (Bambu Lab poe arve).';
+                this.error = 'Vali PDF-fail (Bambu Labi või Creality poe arve).';
 
                 return;
             }

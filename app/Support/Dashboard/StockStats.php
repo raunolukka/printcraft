@@ -58,7 +58,8 @@ final class StockStats
         return $this->products
             ->where('stock_rolls', '>', 0)
             // „PLA pure“ ja „PLA Pure“ on sama materjal
-            ->groupBy(fn (Material $m) => mb_strtolower(trim($m->type ?: $m->name)))
+            // „PETG-HF“ = „PETG HF“, „PLA pure“ = „PLA Pure“
+            ->groupBy(fn (Material $m) => trim((string) preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_strtolower($m->type ?: $m->name))))
             ->map(fn (Collection $group) => [
                 'label' => $group->countBy(fn (Material $m) => trim($m->type ?: $m->name))->sortDesc()->keys()->first(),
                 'value' => round($group->sum(fn (Material $m) => self::value($m)), 2),

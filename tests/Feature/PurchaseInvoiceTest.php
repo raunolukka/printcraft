@@ -59,7 +59,7 @@ class PurchaseInvoiceTest extends TestCase
 
         $component = Livewire::test('pages::materials.index')
             ->call('importInvoice', $this->fixture('bambu_2026_12'), 'EN807556115817684992.pdf')
-            ->assertSee('Arve BBLEU2622GI849258');
+            ->assertSee('Bambu Lab arve BBLEU2622GI849258');
 
         $invoice = PurchaseInvoice::firstOrFail();
         $this->assertSame($petg->id, $invoice->lines->firstWhere('sku', 'G00-K00')->material_id);
@@ -186,5 +186,49 @@ class PurchaseInvoiceTest extends TestCase
             ->assertSet('invoiceId', null);
 
         $this->assertSame(0, PurchaseInvoice::count());
+    }
+
+    public function test_creality_invoice_is_read_and_prices_go_to_products(): void
+    {
+        $data = \App\Support\Stock\SupplierInvoice::parse($this->fixture('creality_2026_03'));
+
+        $this->assertSame('Creality', $data['supplier']);
+        $this->assertSame('INV-EE-270', $data['invoice_number']);
+        $this->assertSame('2026-03-16', $data['invoice_date']);
+        $this->assertSame(1930.25, $data['total']);
+        $this->assertCount(16, $data['lines']);
+        $this->assertSame(1, $data['skipped']); // printer
+
+        // Ridade summa = arve vahesumma ilma printerita (1556,65 − 1087,90)
+        $this->assertSame(468.75, round(array_sum(array_column($data['lines'], 'subtotal')), 2));
+
+        $magenta = collect($data['lines'])->firstWhere('color', 'Viva Magenta');
+        $this->assertSame('Hyper PLA RFID', $magenta['product']);
+        $this->assertSame(13.91, $magenta['unit_cost']);
+
+        $asa = collect($data['lines'])->firstWhere('product', 'HP-ASA');
+        $this->assertSame('Black', $asa['color']);
+        $this->assertSame(3, $asa['quantity']);
+        $this->assertSame('CR-PETG', $data['lines'][11]['product']);
+        $this->assertSame('Hyper PLA-CF', $data['lines'][0]['product']);
+
+        // Laos olevad Creality tooted saavad hinna, puuduvad tulevad mustandina
+        $this->actingAs(User::factory()->create());
+        $brown = Material::create(['brand' => 'Creality', 'type' => 'Hyper PLA RFID', 'color_name' => 'Brown']);
+        $brown->adjustStock(1);
+        $asaStock = Material::create(['brand' => 'Creality', 'type' => 'HP-ASA', 'color_name' => 'Black']);
+
+        Livewire::test('pages::materials.index')
+            ->call('importInvoice', $this->fixture('creality_2026_03'), 'vat_invoice_INVEE270.pdf')
+            ->assertSee('Creality arve INV-EE-270')
+            ->call('applyInvoice', false);
+
+        $this->assertSame('13.91', $brown->fresh()->price_per_kg);
+        $this->assertSame(1, $brown->fresh()->stock_rolls);
+        $this->assertSame('18.15', $asaStock->fresh()->price_per_kg);
+
+        $gray = Material::where('brand', 'Creality')->where('type', 'CR-PETG')->where('color_name', 'Gray')->firstOrFail();
+        $this->assertTrue($gray->is_draft);
+        $this->assertSame(0, $gray->stock_rolls);
     }
 }
