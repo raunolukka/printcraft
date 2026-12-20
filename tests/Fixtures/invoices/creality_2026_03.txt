@@ -1,7 +1,7 @@
 Invoice number Invoice total
-INVOICE INVEE270 € 1.930,25
+INVOICE INV  EE  270 € 1.930,25
 CREALITY 3D Date of issue Additional details
-TECHNOLOGYEUROPEG 16 March 2026
+TECHNOLOGY  EUROPE  G 16 March 2026
 MBH
 Date of supply
 16 March 2026
@@ -12,57 +12,57 @@ Tänav 1 Tänav 1 Wandsbeker Allee77
 10000 Linn 10000 Linn Germany
 Estonia Estonia
 store.eu@creality.com
-49 7553 3965666
+ 49 7553 3965666
 DE350889847
 Description Quantity Unit price VAT rate Amount
-Hyper PLA CF Carbon Fiber 1.75mm 3D Printing 1 € 28,21 24% € 28,21
+Hyper PLA CF Carbon Fiber 1.75mm 3D Printing 1 € 28,21 24% € 28,21
 Filament 1kg  Black
-€ 7,04
-Hyper PLA RFID 3D Printing Filament 1kg  1 € 18,53 24% € 18,53
+ € 7,04
+Hyper PLA RFID 3D Printing Filament 1kg  1 € 18,53 24% € 18,53
 Brown
-€ 4,62
-Hyper PLA RFID 3D Printing Filament 1kg  Gray 1 € 18,53 24% € 18,53
-€ 4,62
-Hyper PLA RFID 3D Printing Filament 1kg  Viva 1 € 18,53 24% € 18,53
+ € 4,62
+Hyper PLA RFID 3D Printing Filament 1kg  Gray 1 € 18,53 24% € 18,53
+ € 4,62
+Hyper PLA RFID 3D Printing Filament 1kg  Viva 1 € 18,53 24% € 18,53
 Magenta
-€ 4,62
-Hyper PLA RFID 3D Printing Filament 1kg  Red 1 € 18,53 24% € 18,53
-€ 4,62
-Hyper PLA RFID 3D Printing Filament 1kg  Black 1 € 18,53 24% € 18,53
-€ 4,62
-Creality CRTPU Filament 1.75mm 1kg  Red 1 € 24,19 24% € 24,19
-€ 6,04
-Creality CRTPU Filament 1.75mm 1kg  White 1 € 24,19 24% € 24,19
-€ 6,04
-Creality CRTPU Filament 1.75mm 1kg  Black 1 € 24,19 24% € 24,19
-€ 6,04
-Creality HP ASA 3D Printing Filament 1.75mm 3 € 24,19 24% € 72,56
+ € 4,62
+Hyper PLA RFID 3D Printing Filament 1kg  Red 1 € 18,53 24% € 18,53
+ € 4,62
+Hyper PLA RFID 3D Printing Filament 1kg  Black 1 € 18,53 24% € 18,53
+ € 4,62
+Creality CR  TPU Filament 1.75mm 1kg  Red 1 € 24,19 24% € 24,19
+ € 6,04
+Creality CR  TPU Filament 1.75mm 1kg  White 1 € 24,19 24% € 24,19
+ € 6,04
+Creality CR  TPU Filament 1.75mm 1kg  Black 1 € 24,19 24% € 24,19
+ € 6,04
+Creality HP ASA 3D Printing Filament 1.75mm 3 € 24,19 24% € 72,56
 1kg - black
-€ 18,12
-Hyper ABS 1.75mm 3D Printing Filament 1kg  3 € 20,15 24% € 60,45
+ € 18,12
+Hyper ABS 1.75mm 3D Printing Filament 1kg  3 € 20,15 24% € 60,45
 Black
-€ 15,09
+ € 15,09
 Provided by: Creality 3D Technology(Europe)GmbH Issued on 16 March 2026
-VAT ID DE350889847 Page 1 of 2 for INVEE270
+VAT ID  DE350889847 Page 1 of 2 for INV  EE  270
 Invoice number Invoice total
-INVOICE INVEE270 € 1.930,25
+INVOICE INV  EE  270 € 1.930,25
 Description Quantity Unit price VAT rate Amount
-CRPETG 3D Printing Filament 1kg  Transparent 2 € 20,15 24% € 40,30
-€ 10,06
-CRPETG 3D Printing Filament 1kg  Gray 2 € 20,15 24% € 40,30
-€ 10,06
-CRPETG 3D Printing Filament 1kg  White 3 € 20,15 24% € 60,45
-€ 15,09
-CRPETG 3D Printing Filament 1kg  Black 3 € 20,15 24% € 60,45
-€ 15,09
-Hyper PETG Filament 1.75mm 1kg  BLACK 4 € 24,19 24% € 96,74
-€ 24,16
-Creality K2 Plus Combo 3D Printer  K2 Plus 1 € 1.087,90 24% € 1.087,90
-Combo(CFS*1【FREE】Filament*4
-Subtotal € 1.556,65
-VAT 24% € 373,60
-Shipping € 0,00
-Shipping VAT 0% € 0,00
-Total € 1.930,25
+CR  PETG 3D Printing Filament 1kg  Transparent 2 € 20,15 24% € 40,30
+ € 10,06
+CR  PETG 3D Printing Filament 1kg  Gray 2 € 20,15 24% € 40,30
+ € 10,06
+CR  PETG 3D Printing Filament 1kg  White 3 € 20,15 24% € 60,45
+ € 15,09
+CR  PETG 3D Printing Filament 1kg  Black 3 € 20,15 24% € 60,45
+ € 15,09
+Hyper PETG Filament 1.75mm 1kg  BLACK 4 € 24,19 24% € 96,74
+ € 24,16
+Creality K2 Plus Combo 3D Printer  K2 Plus 1 € 1.087,90 24% € 1.087,90
+Combo(CFS*1  【 FREE 】 Filament*4 
+Subtotal € 1.556,65
+VAT  24%  € 373,60
+Shipping € 0,00
+Shipping VAT  0%  € 0,00
+Total € 1.930,25
 Provided by: Creality 3D Technology(Europe)GmbH Issued on 16 March 2026
-VAT ID DE350889847 Page 2 of 2 for INVEE270
+VAT ID  DE350889847 Page 2 of 2 for INV  EE  270

@@ -6,6 +6,7 @@ use App\Models\Material;
 use App\Models\PurchaseInvoice;
 use App\Models\User;
 use App\Support\Stock\BambuInvoice;
+use App\Support\Stock\SupplierInvoice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -186,6 +187,20 @@ class PurchaseInvoiceTest extends TestCase
             ->assertSet('invoiceId', null);
 
         $this->assertSame(0, PurchaseInvoice::count());
+    }
+
+    public function test_creality_invoice_text_from_browser_and_from_other_pdf_reader_give_same_result(): void
+    {
+        // brauseri pdf.js annab sidekriipsu eraldi tükina („INV  EE  270“), teine lugeja kokku
+        $browser = SupplierInvoice::parse(file_get_contents(base_path('tests/Fixtures/invoices/creality_2026_03.txt')));
+        $other = SupplierInvoice::parse(file_get_contents(base_path('tests/Fixtures/invoices/creality_2026_03_plumber.txt')));
+
+        $this->assertSame('INV-EE-270', $browser['invoice_number']);
+        $this->assertCount(16, $browser['lines']);
+        $this->assertSame(
+            array_map(fn ($l) => [$l['product'], $l['color'], $l['quantity'], round($l['unit_cost'], 2)], $other['lines']),
+            array_map(fn ($l) => [$l['product'], $l['color'], $l['quantity'], round($l['unit_cost'], 2)], $browser['lines']),
+        );
     }
 
     public function test_creality_invoice_is_read_and_prices_go_to_products(): void

@@ -42,11 +42,17 @@ Run 'Bambu proov: 01_base, P2S' { php artisan printcraft:slicer storage\app\priv
 Run 'Orca proov: 01_base, K2 Plus' { php artisan printcraft:slicer storage\app\private\slice-test\01_base.stl --engine=orca --printer="Creality K2 Plus 0.4 nozzle" --filament="Generic PETG" } | Out-Null
 
 if ($tests -eq 0) {
-    Run 'Salvestan GitHubi' {
+    $pushed = Run 'Salvestan GitHubi' {
         git add -A
         git commit -m "Printcrafti uuendus"
         git push
-    } | Out-Null
+    }
+    if ($pushed -eq 0) {
+        # Server (Elkdata) uuendab end GitHubist. BatchMode: ilma SSH-võtmeta ei jää parooli ootama.
+        Run 'Server: update.sh' {
+            ssh -p 1022 -o BatchMode=yes -o ConnectTimeout=20 vhost140541ssh@printcraft.ee 'bash ~/printcraft/deploy/elkdata/update.sh'
+        } | Out-Null
+    }
 } else {
     $msg = "`nTestid ei läinud läbi, GitHubi ei salvestatud."
     Write-Host $msg -ForegroundColor Red

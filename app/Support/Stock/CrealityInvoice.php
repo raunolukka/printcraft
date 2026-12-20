@@ -191,6 +191,8 @@ final class CrealityInvoice
     private static function normalize(string $text): string
     {
         $text = str_replace(["\r\n", "\r", "\u{00A0}"], ["\n", "\n", ' '], $text);
+        // pdf.js annab sidekriipsu eraldi tükina: „INV  EE  270“, „CR  TPU“
+        $text = (string) preg_replace('/[ \t]*\x{E088}[ \t]*/u', '-', $text);
         $text = strtr($text, [
             "\u{E088}" => '-', "\u{E081}" => '(', "\u{E082}" => ')', "\u{E09D}" => '+', "\u{E092}" => ':',
         ]);
