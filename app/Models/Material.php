@@ -160,6 +160,77 @@ class Material extends Model
     }
 
     /** Laos juba olev sama toode (kinnitatud), kui see on olemas. */
+    /**
+     * Kui tootel hind puudub: hinnanguline kilohind sarnaste toodete järgi.
+     * Järjekord: sama tootja ja tüüp → sama tüüp → sama tootja ja põhimaterjal → sama põhimaterjal.
+     *
+     * @param  iterable<Material>|null  $priced  hinnaga tooted (et mitu rida ei teeks igaüks päringut)
+     * @return array{price: float, basis: string}|null
+     */
+    public function estimatedPricePerKg(?iterable $priced = null): ?array
+    {
+        if ($this->price_per_kg !== null) {
+            return null;
+        }
+
+        $priced = collect($priced ?? static::query()->whereNotNull('price_per_kg')->get(['id', 'brand', 'type', 'name', 'price_per_kg']))
+            ->filter(fn (Material $m) => $m->id !== $this->id && $m->price_per_kg !== null);
+
+        $type = self::typeKey($this->type ?: $this->name);
+        $base = self::baseMaterial($type);
+        $brand = mb_strtolower(trim((string) $this->brand));
+        $sameBrand = fn (Material $m) => $brand !== '' && mb_strtolower(trim((string) $m->brand)) === $brand;
+        $label = trim(($this->brand ?? '').' ');
+
+        $steps = [
+            [fn (Material $m) => $sameBrand($m) && self::typeKey($m->type ?: $m->name) === $type, $label.($this->type ?: $type)],
+            [fn (Material $m) => self::typeKey($m->type ?: $m->name) === $type, ($this->type ?: $type).', kõik tootjad'],
+            [fn (Material $m) => $sameBrand($m) && $base !== null && self::baseMaterial(self::typeKey($m->type ?: $m->name)) === $base, $label.mb_strtoupper((string) $base)],
+            [fn (Material $m) => $base !== null && self::baseMaterial(self::typeKey($m->type ?: $m->name)) === $base, mb_strtoupper((string) $base).', kõik tootjad'],
+        ];
+
+        foreach ($steps as [$match, $basis]) {
+            $pool = $priced->filter($match);
+            if ($pool->isNotEmpty()) {
+                return [
+                    'price' => round((float) $pool->avg(fn (Material $m) => (float) $m->price_per_kg), 2),
+                    'basis' => $basis.' keskmine ('.$pool->count().' toodet)',
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /** Kilohind arvutuseks: oma hind või hinnang. */
+    public function effectivePricePerKg(?iterable $priced = null): ?float
+    {
+        return $this->price_per_kg !== null
+            ? (float) $this->price_per_kg
+            : ($this->estimatedPricePerKg($priced)['price'] ?? null);
+    }
+
+    /** „Matte PLA“ = „PLA Matte“, „PETG-HF“ = „PETG HF“; „basic“ ei loe. */
+    public static function typeKey(?string $type): string
+    {
+        $tokens = preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower((string) $type), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $tokens = array_values(array_diff($tokens, ['basic']));
+        sort($tokens);
+
+        return implode(' ', $tokens);
+    }
+
+    private static function baseMaterial(string $typeKey): ?string
+    {
+        foreach (['pla', 'petg', 'abs', 'asa', 'tpu', 'pc', 'pa', 'pet', 'pps', 'hips', 'pva'] as $base) {
+            if (in_array($base, explode(' ', $typeKey), true)) {
+                return $base;
+            }
+        }
+
+        return null;
+    }
+
     public function duplicate(): ?self
     {
         $key = $this->productKey();

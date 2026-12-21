@@ -160,7 +160,7 @@ new #[Title('Kalkulaator')] class extends Component {
                     'waste_factor' => (float) $this->setting->waste_factor,
                     'printer_rate' => $r['printer_rate'],
                     'materials' => collect($this->lines)
-                        ->mapWithKeys(fn ($line) => [(string) $line['material_id'] => $materials->get($line['material_id'])?->price_per_kg])
+                        ->mapWithKeys(fn ($line) => [(string) $line['material_id'] => $materials->get($line['material_id'])?->effectivePricePerKg($this->pricedMaterials)])
                         ->all(),
                 ],
                 'result' => collect($r)->except(['warnings'])->all(),
@@ -195,6 +195,13 @@ new #[Title('Kalkulaator')] class extends Component {
     public function materials()
     {
         return Material::active()->orderByRaw('coalesce(type, name)')->orderBy('name')->get();
+    }
+
+    /** Hinnaga tooted hinnangu jaoks (ka kasutusest väljas olevad). */
+    #[Computed]
+    public function pricedMaterials()
+    {
+        return Material::query()->whereNotNull('price_per_kg')->get(['id', 'brand', 'type', 'name', 'price_per_kg']);
     }
 
     /**
@@ -549,7 +556,7 @@ new #[Title('Kalkulaator')] class extends Component {
             $material = $materials->get($line['material_id']);
             $filaments[] = [
                 'grams' => $this->toFloat($line['grams']),
-                'price_per_kg' => (float) ($material?->price_per_kg ?? 0),
+                'price_per_kg' => (float) ($material?->effectivePricePerKg($this->pricedMaterials) ?? 0),
             ];
         }
 
@@ -622,7 +629,10 @@ new #[Title('Kalkulaator')] class extends Component {
                     $warnings[] = 'Vali materjal'.($line['label'] ? " ({$line['label']})" : '').'.';
                 }
             } elseif ($material->price_per_kg === null) {
-                $warnings[] = "{$material->name}: kilohind puudub.";
+                $estimate = $material->estimatedPricePerKg($this->pricedMaterials);
+                $warnings[] = $estimate
+                    ? "{$material->name}: kilohind puudub, arvestatud ".Format::number($estimate['price']).' €/kg ('.$estimate['basis'].'). Lisa õige hind lao lehel.'
+                    : "{$material->name}: kilohind puudub ja sarnast toodet hinnaga pole, materjal on arvestamata (0 €).";
             } elseif ($material->out_of_stock) {
                 $warnings[] = "{$material->name} on laost otsas.";
             }

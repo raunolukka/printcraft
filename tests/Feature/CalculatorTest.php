@@ -137,4 +137,28 @@ class CalculatorTest extends TestCase
         $component->set('custom_price', '30');
         $this->assertSame(30.0, $component->instance()->result['final_price']);
     }
+
+    public function test_missing_material_price_is_estimated_from_similar_products(): void
+    {
+        $this->actingAs(User::factory()->create());
+        Material::create(['name' => 'Bambu Lab PLA Basic Black', 'brand' => 'Bambu Lab', 'type' => 'PLA', 'price_per_kg' => 8]);
+        Material::create(['name' => 'Bambu Lab PLA Pure White', 'brand' => 'Bambu Lab', 'type' => 'PLA Pure', 'price_per_kg' => 9]);
+        Material::create(['name' => 'Sovol PLA Black', 'brand' => 'Sovol', 'type' => 'PLA', 'price_per_kg' => 20]);
+        $matte = Material::create(['name' => 'Bambu Lab Matte PLA Dark Green', 'brand' => 'Bambu Lab', 'type' => 'Matte PLA']);
+        $charcoal = Material::create(['name' => 'Bambu Lab PLA Matte Charcoal', 'brand' => 'Bambu Lab', 'type' => 'PLA Matte', 'price_per_kg' => 10]);
+
+        // sama tootja ja sama tüüp („Matte PLA“ = „PLA Matte“)
+        $this->assertSame(10.0, $matte->estimatedPricePerKg()['price']);
+
+        $charcoal->update(['price_per_kg' => null]);
+        // siis sama tootja PLA keskmine: (8 + 9) / 2, mitte Sovol
+        $this->assertSame(8.5, $matte->fresh()->estimatedPricePerKg()['price']);
+
+        $component = Livewire::test('pages::calculator.index')
+            ->set('lines.0.material_id', $matte->id)
+            ->set('lines.0.grams', '1000');
+
+        $this->assertGreaterThan(0, $component->instance()->result['material']);
+        $component->assertSee('kilohind puudub, arvestatud 8,50 €/kg');
+    }
 }
