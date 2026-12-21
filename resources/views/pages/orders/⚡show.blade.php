@@ -39,12 +39,18 @@ new class extends Component {
     public string $item_cost = '';
     public string $item_note = '';
 
+    // Kalkulaatoriga detail: mitu prinditavat detaili on ühes tükis/komplektis
+    public string $item_parts = '1';
+
     // Pakkumine
     public int $quote_valid_days = 14;
     public string $quote_language = 'et';
     public string $quote_lead_time = '';
     public string $quote_delivery = '';
     public string $quote_note = '';
+
+    /** Transport kliendile, km-ta. Eraldi rida pakkumisel, mitte detail. */
+    public string $quote_shipping = '';
 
     public function mount(Order $order): void
     {
@@ -55,6 +61,17 @@ new class extends Component {
         $this->quote_valid_days = in_array($default, Quote::VALIDITY_DAYS, true) ? $default : 14;
         $this->quote_language = $order->customer->language === 'en' ? 'en' : 'et';
         $this->quote_delivery = $order->delivery_method?->value ?? '';
+        $this->quote_shipping = $order->shipping_price !== null ? number_format((float) $order->shipping_price, 2, '.', '') : '';
+    }
+
+    public function updatedQuoteShipping(): void
+    {
+        $this->quote_shipping = str_replace(',', '.', trim($this->quote_shipping));
+        $this->validateOnly('quote_shipping', ['quote_shipping' => ['nullable', 'numeric', 'min:0', 'max:100000']], attributes: ['quote_shipping' => 'transport']);
+
+        $value = $this->quote_shipping === '' ? null : round((float) $this->quote_shipping, 2);
+        $this->order->update(['shipping_price' => $value > 0 ? $value : null]);
+        Flux::toast(variant: 'success', text: $value > 0 ? 'Transport '.\App\Support\Format::eur($value).' lisatud tellimusele.' : 'Transport eemaldatud.');
     }
 
     public function rendering($view, $data): void
@@ -116,7 +133,7 @@ new class extends Component {
     public function addManualItem(): void
     {
         $this->resetValidation();
-        $this->reset(['editingItemId', 'item_name', 'item_actual_labor', 'item_failed', 'item_quantity', 'item_unit_price', 'item_cost', 'item_note']);
+        $this->reset(['editingItemId', 'item_name', 'item_actual_labor', 'item_failed', 'item_quantity', 'item_unit_price', 'item_cost', 'item_note', 'item_parts']);
         $this->item_manual = true;
 
         Flux::modal('item-form')->show();
@@ -136,6 +153,7 @@ new class extends Component {
         $this->item_unit_price = (string) ($item->calculation['unit_price'] ?? number_format($item->unitPrice(), 2, '.', ''));
         $this->item_cost = (float) $item->cost > 0 ? number_format((float) $item->cost, 2, '.', '') : '';
         $this->item_note = (string) $item->materials;
+        $this->item_parts = (string) max(1, (int) $item->parts_per_unit);
 
         Flux::modal('item-form')->show();
     }
@@ -152,12 +170,18 @@ new class extends Component {
             'item_name' => ['required', 'string', 'max:200'],
             'item_actual_labor' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'item_failed' => ['nullable', 'integer', 'min:0', 'max:1000'],
+            'item_quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+            'item_parts' => ['required', 'integer', 'min:1', 'max:1000'],
         ], attributes: [
             'item_name' => 'nimetus', 'item_actual_labor' => 'tegelik tööaeg', 'item_failed' => 'ebaõnnestunud katsed',
+            'item_quantity' => 'kogus kliendile', 'item_parts' => 'detaile ühes tükis',
         ]);
 
+        // Hind jääb samaks: kogus ja detailide arv muudavad ainult tükihinda ja printimise järge
         $this->findItem($this->editingItemId)->update([
             'name' => $data['item_name'],
+            'quantity' => (int) $data['item_quantity'],
+            'parts_per_unit' => (int) $data['item_parts'],
             'actual_labor_minutes' => $data['item_actual_labor'] === '' || $data['item_actual_labor'] === null ? null : (int) $data['item_actual_labor'],
             'failed_attempts' => $data['item_failed'] === '' || $data['item_failed'] === null ? null : (int) $data['item_failed'],
         ]);
@@ -210,7 +234,7 @@ new class extends Component {
     public function setPrinted(int $id, mixed $value): void
     {
         $item = $this->findItem($id);
-        $printed = max(0, min($item->quantity, (int) $value));
+        $printed = max(0, min($item->partsTotal(), (int) $value));
         $item->update(['printed_quantity' => $printed]);
 
         // Esimene prinditud tükk: kinnitatud tellimus on nüüd printimisel
@@ -308,7 +332,9 @@ new class extends Component {
     $eur = fn ($v) => \App\Support\Format::eur($v);
     $fmt = fn ($v, $d = 2) => \App\Support\Format::number($v, $d);
     $items = $this->items;
-    $total = (float) $items->sum('total_price');
+    $itemsTotal = (float) $items->sum('total_price');
+    $shipping = $order->shipping();
+    $total = $itemsTotal + $shipping;
     $cost = (float) $items->sum('cost');
     $customer = $order->customer;
     $hours = fn (int $minutes) => intdiv($minutes, 60).' h '.($minutes % 60).' min';
@@ -403,17 +429,26 @@ new class extends Component {
                                             @endif
                                         </td>
                                         <td class="px-3 py-2 whitespace-nowrap text-zinc-700">{{ $item->printer?->name ?? '–' }}</td>
-                                        <td class="px-3 py-2 text-right whitespace-nowrap">{{ $item->quantity }} tk</td>
+                                        <td class="px-3 py-2 text-right whitespace-nowrap">
+                                            {{ $item->quantity }} tk
+                                            @if ($item->parts_per_unit > 1)
+                                                <span class="block text-xs text-pc-muted">{{ $item->parts_per_unit }} detaili tükis</span>
+                                            @endif
+                                        </td>
                                         <td class="px-3 py-2 whitespace-nowrap">
+                                            @if ($item->isManual())
+                                                <span class="text-pc-muted">–</span>
+                                            @else
                                             <div class="flex items-center gap-1">
                                                 <button type="button" wire:click="addPrinted({{ $item->id }}, -1)" @disabled($item->printedCount() <= 0) class="flex size-8 items-center justify-center rounded-md border border-pc-rule text-zinc-700 hover:border-zinc-400 hover:text-black disabled:opacity-40" aria-label="Üks vähem prinditud">&minus;</button>
-                                                <input type="number" min="0" max="{{ $item->quantity }}" value="{{ $item->printedCount() }}" wire:key="printed-{{ $item->id }}-{{ $item->printed_quantity }}"
+                                                <input type="number" min="0" max="{{ $item->partsTotal() }}" value="{{ $item->printedCount() }}" wire:key="printed-{{ $item->id }}-{{ $item->printed_quantity }}"
                                                     wire:change="setPrinted({{ $item->id }}, $event.target.value)" x-on:keydown.enter.prevent="$event.target.blur()"
                                                     class="h-8 w-14 rounded-md border border-pc-rule px-1.5 text-right text-sm tabular-nums" aria-label="Prinditud tükke ({{ $item->name }})">
-                                                <span class="text-xs text-pc-muted">/ {{ $item->quantity }}</span>
-                                                <button type="button" wire:click="addPrinted({{ $item->id }}, 1)" @disabled($item->printedCount() >= $item->quantity) class="flex size-8 items-center justify-center rounded-md border border-pc-rule text-zinc-700 hover:border-zinc-400 hover:text-black disabled:opacity-40" aria-label="Üks juurde prinditud">+</button>
+                                                <span class="text-xs text-pc-muted">/ {{ $item->partsTotal() }}</span>
+                                                <button type="button" wire:click="addPrinted({{ $item->id }}, 1)" @disabled($item->printedCount() >= $item->partsTotal()) class="flex size-8 items-center justify-center rounded-md border border-pc-rule text-zinc-700 hover:border-zinc-400 hover:text-black disabled:opacity-40" aria-label="Üks juurde prinditud">+</button>
                                             </div>
-                                            <x-progress-bar :done="$item->printedCount()" :total="$item->quantity" class="mt-1 w-full" />
+                                            <x-progress-bar :done="$item->printedCount()" :total="$item->partsTotal()" class="mt-1 w-full" />
+                                            @endif
                                         </td>
                                         <td class="px-3 py-2 text-right whitespace-nowrap text-zinc-700">{{ $hours($item->print_minutes) }}</td>
                                         <td class="px-3 py-2 text-right whitespace-nowrap text-zinc-700">{{ $eur($item->cost) }}</td>
@@ -441,11 +476,18 @@ new class extends Component {
                                 @endforeach
                             </tbody>
                             <tfoot>
+                                @if ($shipping > 0)
+                                    <tr class="border-t border-pc-rule">
+                                        <td class="px-5 py-2 text-zinc-700" colspan="6">Transport{{ $order->delivery_method ? ' ('.mb_strtolower($order->delivery_method->label()).')' : '' }} <span class="text-xs text-pc-muted">muuda allpool pakkumise juures</span></td>
+                                        <td class="px-3 py-2 text-right text-black">{{ $eur($shipping) }}</td>
+                                        <td colspan="3"></td>
+                                    </tr>
+                                @endif
                                 <tr class="border-t border-pc-rule font-semibold">
                                     <td class="px-5 py-2 text-black" colspan="5">Kokku, km-ta</td>
                                     <td class="px-3 py-2 text-right text-zinc-700">{{ $eur($cost) }}</td>
                                     <td class="px-3 py-2 text-right text-black">{{ $eur($total) }}</td>
-                                    <td class="px-3 py-2 text-right text-zinc-700">{{ $total > 0 ? $fmt((1 - $cost / $total) * 100, 0).' %' : '–' }}</td>
+                                    <td class="px-3 py-2 text-right text-zinc-700">{{ $itemsTotal > 0 ? $fmt((1 - $cost / $itemsTotal) * 100, 0).' %' : '–' }}</td>
                                     <td colspan="2"></td>
                                 </tr>
                             </tfoot>
@@ -461,7 +503,7 @@ new class extends Component {
                 </div>
 
                 <form wire:submit="createQuote" class="space-y-4 p-5">
-                    <div class="grid gap-4 md:grid-cols-[auto_10rem_minmax(0,1fr)_minmax(0,1fr)] md:items-end">
+                    <div class="grid gap-4 md:grid-cols-[auto_10rem_minmax(0,1fr)_minmax(0,1fr)_9rem] md:items-end">
                         <flux:radio.group wire:model="quote_valid_days" label="Kehtib" variant="segmented">
                             @foreach (\App\Models\Quote::VALIDITY_DAYS as $days)
                                 <flux:radio :value="$days" :label="$days.' päeva'" />
@@ -477,7 +519,10 @@ new class extends Component {
                                 <flux:select.option :value="$case->value">{{ $case->label() }}</flux:select.option>
                             @endforeach
                         </flux:select>
+                        <flux:input wire:model.blur="quote_shipping" label="Transport, €" type="number" step="0.01" min="0" placeholder="0" />
                     </div>
+                    @error('quote_shipping') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
+                    <p class="text-xs text-pc-muted">Transport on pakkumisel eraldi real detailide all ja läheb summa sisse. Detailiks seda lisada ei ole vaja.</p>
                     <flux:textarea wire:model="quote_note" label="Märkus pakkumisel" rows="2" placeholder="Jääb PDF-il hinnatabeli alla" />
                     @error('quote') <p class="text-sm text-red-700">{{ $message }}</p> @enderror
                     <div class="flex items-center justify-between gap-4">
@@ -562,6 +607,11 @@ new class extends Component {
                     <flux:input wire:model="item_note" label="Märkus" description="Valikuline, nt materjal (pakkumisele ei lähe)" />
                 </div>
             @else
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <flux:input wire:model="item_quantity" label="Kogus kliendile, tk" type="number" step="1" min="1" description="Komplekt on 1 tk" />
+                    <flux:input wire:model="item_parts" label="Detaile ühes tükis" type="number" step="1" min="1" description="Mitu detaili prinditakse ühe tüki jaoks" />
+                </div>
+                <p class="-mt-2 text-xs text-pc-muted">Hind jääb samaks. Muutub ainult tükihind pakkumisel ja prinditud detailide arv.</p>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <flux:input wire:model="item_actual_labor" label="Tegelik tööaeg, min" type="number" step="1" min="0" description="Seadistus ja järeltöötlus kokku" />
                     <flux:input wire:model="item_failed" label="Ebaõnnestunud plaate" type="number" step="1" min="0" description="Iga katse lisab ühe plaadi materjali ja masinaaja" />

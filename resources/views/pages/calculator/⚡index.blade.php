@@ -37,6 +37,9 @@ new #[Title('Kalkulaator')] class extends Component {
     public string $packaging = '0';
     public string $shipping = '0';
     public string $quantity = '1';
+
+    /** Mitu prinditavat detaili on ühes kliendile müüdavas tükis (komplektis). */
+    public string $parts_per_unit = '1';
     public int $margin = 50;
     public string $custom_price = '';
 
@@ -81,7 +84,7 @@ new #[Title('Kalkulaator')] class extends Component {
     /** Sisendid, mis salvestatakse detaili juurde ja taastatakse „Arvuta uuesti“ korral */
     private const INPUTS = [
         'printer_id', 'lines', 'plates', 'print_hours', 'print_minutes', 'setup_minutes', 'post_minutes',
-        'modeling_hours', 'extras', 'packaging', 'shipping', 'quantity', 'margin', 'custom_price', 'import',
+        'modeling_hours', 'extras', 'packaging', 'shipping', 'quantity', 'parts_per_unit', 'margin', 'custom_price', 'import',
         'slice_models', 'slicing', 'slice_result',
     ];
 
@@ -142,6 +145,7 @@ new #[Title('Kalkulaator')] class extends Component {
         $data = [
             'name' => $this->item_name,
             'quantity' => $r['quantity'],
+            'parts_per_unit' => max(1, min(1000, (int) $this->toFloat($this->parts_per_unit))),
             'printer_id' => $this->printer?->id,
             'materials' => collect($this->lines)
                 ->map(fn ($line) => $materials->get($line['material_id'])?->name)
@@ -437,6 +441,22 @@ new #[Title('Kalkulaator')] class extends Component {
         return $disk->exists("models/{$token}/{$file}") ? $disk->path("models/{$token}/{$file}") : null;
     }
 
+    /**
+     * Failis olevad detailid: „set“ = kliendile 1 komplekt, „pieces“ = iga detail on eraldi tükk.
+     */
+    public function importAs(string $mode, ?int $objects = null): void
+    {
+        $objects ??= max(1, (int) collect($this->import['plates'] ?? [])->sum('objects'));
+
+        if ($mode === 'pieces') {
+            $this->quantity = (string) $objects;
+            $this->parts_per_unit = '1';
+        } else {
+            $this->quantity = '1';
+            $this->parts_per_unit = (string) $objects;
+        }
+    }
+
     public function importSlice(string $sliceInfo, ?string $printerModel, string $fileName): void
     {
         $this->resetErrorBag('import');
@@ -454,7 +474,10 @@ new #[Title('Kalkulaator')] class extends Component {
         $this->plates = (string) $slice->plateCount();
         $this->print_hours = (string) intdiv($seconds, 3600);
         $this->print_minutes = (string) (int) round(($seconds % 3600) / 60);
-        $this->quantity = (string) max(1, $slice->totalObjects());
+        // Iga plaadi peal üks detail (nt korpus ja kaas eri plaatidel) = kliendile üks komplekt.
+        // Mitu detaili plaadil = eraldi tükid. Kasutaja saab valikut kohe faili all muuta.
+        $objects = max(1, $slice->totalObjects());
+        $this->importAs($objects <= $slice->plateCount() ? 'set' : 'pieces', $objects);
 
         $this->lines = array_map(fn (array $filament) => [
             'material_id' => $this->matchMaterial($filament['type'], $filament['color']),
@@ -953,6 +976,14 @@ new #[Title('Kalkulaator')] class extends Component {
                             @endforeach
                         </tbody>
                     </table>
+                    @php($objects = (int) collect($import['plates'])->sum('objects'))
+                    @if ($objects > 1)
+                        <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                            <span class="text-zinc-700">Failis on {{ $objects }} detaili. Kliendile:</span>
+                            <flux:button size="sm" :variant="(int) $parts_per_unit === $objects && (int) $quantity === 1 ? 'primary' : 'filled'" wire:click="importAs('set')">1 komplekt</flux:button>
+                            <flux:button size="sm" :variant="(int) $quantity === $objects && (int) $parts_per_unit === 1 ? 'primary' : 'filled'" wire:click="importAs('pieces')">{{ $objects }} eraldi tükki</flux:button>
+                        </div>
+                    @endif
                 @endif
 
                 <label
@@ -997,8 +1028,12 @@ new #[Title('Kalkulaator')] class extends Component {
                     <flux:input wire:model.live.debounce.400ms="extras" label="Ostetud detailid, €" type="number" step="0.01" min="0" />
                     <flux:input wire:model.live.debounce.400ms="packaging" label="Pakend, €" type="number" step="0.01" min="0" />
                     <flux:input wire:model.live.debounce.400ms="shipping" label="Saatmine, €" type="number" step="0.01" min="0" />
-                    <flux:input wire:model.live.debounce.400ms="quantity" label="Kogus, tk" type="number" step="1" min="1" />
+                    <flux:input wire:model.live.debounce.400ms="quantity" label="Kogus kliendile, tk" type="number" step="1" min="1" />
                 </div>
+                <div class="grid gap-4 sm:grid-cols-4">
+                    <flux:input wire:model.live.debounce.400ms="parts_per_unit" label="Detaile ühes tükis" type="number" step="1" min="1" description="Komplekt mitmest detailist on kliendile 1 tk" />
+                </div>
+                <p class="text-xs text-pc-muted">Saatmine siin läheb detaili hinna sisse koos marginaaliga. Transpordi eraldi real paned tellimuse lehel pakkumise juurde.</p>
             </div>
         </div>
 

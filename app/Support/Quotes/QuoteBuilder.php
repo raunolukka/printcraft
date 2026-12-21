@@ -50,6 +50,8 @@ class QuoteBuilder
                 'total' => round((float) $item->total_price, 2),
             ])->values()->all();
 
+            $shipping = $order->shipping() > 0 ? round($order->shipping(), 2) : null;
+
             $quote = $order->quotes()->create([
                 'number' => $version === 1 ? $order->number : "{$order->number}-{$version}",
                 'version' => $version,
@@ -60,7 +62,8 @@ class QuoteBuilder
                 'lead_time' => $leadTime ?: null,
                 'delivery_method' => $delivery,
                 'note' => $note ?: null,
-                'total' => round(array_sum(array_column($lines, 'total')), 2),
+                'total' => round(array_sum(array_column($lines, 'total')) + ($shipping ?? 0), 2),
+                'shipping' => $shipping,
                 'lines' => $lines,
                 'created_by' => $userId,
             ]);

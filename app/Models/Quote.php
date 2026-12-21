@@ -28,7 +28,7 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'order_id', 'number', 'version', 'issued_at', 'valid_days', 'valid_until', 'language', 'lead_time',
-    'delivery_method', 'note', 'total', 'lines', 'pdf_path', 'created_by',
+    'delivery_method', 'note', 'total', 'shipping', 'lines', 'pdf_path', 'created_by',
 ])]
 class Quote extends Model
 {
@@ -43,6 +43,7 @@ class Quote extends Model
             'valid_days' => 'integer',
             'version' => 'integer',
             'total' => 'decimal:2',
+            'shipping' => 'decimal:2',
             'lines' => 'array',
             'delivery_method' => DeliveryMethod::class,
         ];

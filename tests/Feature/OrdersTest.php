@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\DeliveryMethod;
 use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
 use App\Models\Customer;
@@ -363,5 +364,33 @@ class OrdersTest extends TestCase
 
         // Ilma detailideta saatelehte pole
         $this->get(route('orders.delivery-note', $this->order()))->assertNotFound();
+    }
+
+    public function test_shipping_is_a_separate_quote_line_and_sets_count_as_one_piece(): void
+    {
+        Storage::fake('local');
+        $this->actingAs(User::factory()->create());
+        $order = $this->order(['status' => OrderStatus::Confirmed, 'delivery_method' => DeliveryMethod::ParcelLocker]);
+        $set = $order->items()->create(['name' => 'Tahvelarvuti hoidja', 'quantity' => 1, 'parts_per_unit' => 2, 'total_price' => 27.93, 'cost' => 13.96, 'calculation' => []]);
+        $order->items()->create(['name' => 'Modelleerimine', 'quantity' => 1, 'total_price' => 20, 'calculation' => ['manual' => true, 'unit_price' => 20]]);
+
+        $component = Livewire::test('pages::orders.show', ['order' => $order])
+            ->set('quote_shipping', '5,00')
+            ->assertHasNoErrors();
+
+        $this->assertSame('5.00', $order->fresh()->shipping_price);
+        $this->assertSame(52.93, round($order->fresh()->load('items')->total(), 2));
+
+        // Prinditakse 2 detaili; käsitsi rida (modelleerimine) printimise järge ei mõjuta
+        $this->assertSame(['done' => 0, 'total' => 2, 'percent' => 0], $order->fresh()->load('items')->progress());
+        $component->call('setPrinted', $set->id, '5');
+        $this->assertSame(2, $set->fresh()->printed_quantity);
+
+        $component->call('createQuote')->assertHasNoErrors();
+        $quote = $order->quotes()->first();
+        $this->assertSame('5.00', $quote->shipping);
+        $this->assertSame('52.93', $quote->total);
+        $this->assertCount(2, $quote->lines);
+        $this->assertSame(1, $quote->lines[0]['quantity']);
     }
 }

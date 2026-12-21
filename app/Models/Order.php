@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\DB;
  * @property OrderStatus $status
  * @property Carbon|null $due_date
  * @property DeliveryMethod|null $delivery_method
+ * @property string|null $shipping_price transport kliendile, km-ta (ei ole detail)
  * @property Carbon $received_at
  * @property Carbon|null $answered_at
  * @property Carbon|null $completed_at
@@ -33,7 +34,7 @@ use Illuminate\Support\Facades\DB;
  * @property string|null $notes
  */
 #[Fillable([
-    'number', 'customer_id', 'title', 'description', 'source', 'status', 'due_date', 'delivery_method',
+    'number', 'customer_id', 'title', 'description', 'source', 'status', 'due_date', 'delivery_method', 'shipping_price',
     'received_at', 'answered_at', 'completed_at', 'invoice_number', 'invoice_date', 'payment_status', 'notes',
 ])]
 class Order extends Model
@@ -51,6 +52,7 @@ class Order extends Model
             'source' => OrderSource::class,
             'status' => OrderStatus::class,
             'delivery_method' => DeliveryMethod::class,
+            'shipping_price' => 'decimal:2',
             'payment_status' => PaymentStatus::class,
             'due_date' => 'date',
             'received_at' => 'datetime',
@@ -142,9 +144,20 @@ class Order extends Model
         $query->whereNotIn('status', [OrderStatus::Delivered->value, OrderStatus::Cancelled->value]);
     }
 
+    /** Detailid + transport, km-ta. */
     public function total(): float
     {
+        return $this->itemsTotal() + $this->shipping();
+    }
+
+    public function itemsTotal(): float
+    {
         return (float) $this->items->sum('total_price');
+    }
+
+    public function shipping(): float
+    {
+        return (float) ($this->shipping_price ?? 0);
     }
 
     /**
@@ -154,8 +167,10 @@ class Order extends Model
      */
     public function progress(): array
     {
-        $total = (int) $this->items->sum('quantity');
-        $done = (int) $this->items->sum(fn (OrderItem $item) => $item->printedCount());
+        // Prinditakse ainult kalkulaatoriga detaile; käsitsi read (modelleerimine jms) ei loe
+        $printed = $this->items->reject(fn (OrderItem $item) => $item->isManual());
+        $total = (int) $printed->sum(fn (OrderItem $item) => $item->partsTotal());
+        $done = (int) $printed->sum(fn (OrderItem $item) => $item->printedCount());
 
         return [
             'done' => $done,

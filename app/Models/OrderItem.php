@@ -13,7 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $order_id
  * @property string $name
- * @property int $quantity
+ * @property int $quantity kliendile (tk või komplekti)
+ * @property int $parts_per_unit mitu prinditavat detaili on ühes tükis/komplektis
  * @property int $printed_quantity
  * @property int|null $printer_id
  * @property string|null $materials
@@ -27,7 +28,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int|null $failed_attempts
  */
 #[Fillable([
-    'order_id', 'name', 'quantity', 'printed_quantity', 'printer_id', 'materials', 'cost', 'total_price', 'print_minutes',
+    'order_id', 'name', 'quantity', 'parts_per_unit', 'printed_quantity', 'printer_id', 'materials', 'cost', 'total_price', 'print_minutes',
     'plates', 'grams', 'calculation', 'actual_labor_minutes', 'failed_attempts', 'sort',
 ])]
 class OrderItem extends Model
@@ -36,6 +37,7 @@ class OrderItem extends Model
     {
         return [
             'quantity' => 'integer',
+            'parts_per_unit' => 'integer',
             'printed_quantity' => 'integer',
             'cost' => 'decimal:2',
             'total_price' => 'decimal:2',
@@ -64,10 +66,16 @@ class OrderItem extends Model
         return $this->belongsTo(Printer::class);
     }
 
-    /** Prinditud tükid, kuni tellitud koguseni. */
+    /** Prinditavaid detaile kokku: kogus × detaile ühes tükis. */
+    public function partsTotal(): int
+    {
+        return $this->quantity * max(1, (int) ($this->parts_per_unit ?? 1));
+    }
+
+    /** Prinditud detailid, kuni vajaliku arvuni. */
     public function printedCount(): int
     {
-        return min(max(0, $this->printed_quantity), $this->quantity);
+        return min(max(0, $this->printed_quantity), $this->partsTotal());
     }
 
     /** Käsitsi lisatud rida (ilma kalkulaatorita). */

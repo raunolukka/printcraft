@@ -97,6 +97,13 @@
 
     {{-- Summa --}}
     <table class="totals">
+        @if ((float) $quote->shipping > 0)
+            <tr>
+                <td></td>
+                <td class="k">{{ $t['shipping'] }}@if ($quote->delivery_method) ({{ mb_strtolower($quote->delivery_method->label($quote->language)) }})@endif</td>
+                <td class="num" style="width: 34mm;">{{ $money($quote->shipping) }}</td>
+            </tr>
+        @endif
         <tr>
             <td></td>
             <td class="k">{{ $t['total_ex_vat'] }}</td>

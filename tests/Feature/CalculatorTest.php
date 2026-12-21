@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Customer;
 use App\Models\Material;
+use App\Models\Order;
 use App\Models\PricingSetting;
 use App\Models\Printer;
 use App\Models\User;
@@ -96,6 +98,7 @@ class CalculatorTest extends TestCase
             ->assertSet('print_hours', '81')
             ->assertSet('print_minutes', '16')
             ->assertSet('quantity', '75')
+            ->assertSet('parts_per_unit', '1')
             ->assertSet('printer_id', $h2s->id)
             ->assertSet('lines.0.material_id', $petg->id)
             ->assertSet('lines.0.grams', '1095.81')
@@ -160,5 +163,29 @@ class CalculatorTest extends TestCase
 
         $this->assertGreaterThan(0, $component->instance()->result['material']);
         $component->assertSee('kilohind puudub, arvestatud 8,50 €/kg');
+    }
+
+    public function test_parts_on_separate_plates_are_one_set_for_the_customer(): void
+    {
+        $this->actingAs(User::factory()->create());
+        $order = Order::createWithNumber(['customer_id' => Customer::create(['name' => 'Klient'])->id, 'title' => 'Hoidja', 'received_at' => now()]);
+
+        $component = Livewire::test('pages::calculator.index')
+            ->call('importSlice', $this->sliceInfo(), null, 'detailid.3mf')
+            ->call('importAs', 'set')
+            ->assertSet('quantity', '1')
+            ->assertSet('parts_per_unit', '75')
+            ->call('importAs', 'pieces')
+            ->assertSet('quantity', '75')
+            ->assertSet('parts_per_unit', '1')
+            ->call('importAs', 'set')
+            ->set('order_id', $order->id)
+            ->set('item_name', 'Tahvelarvuti hoidja')
+            ->call('saveToOrder');
+
+        $item = $order->items()->first();
+        $this->assertSame(1, $item->quantity);
+        $this->assertSame(75, $item->parts_per_unit);
+        $this->assertSame(75, $item->partsTotal());
     }
 }
