@@ -9,6 +9,7 @@
                 ['dashboard', 'dashboard', 'Ülevaade'],
                 ['orders.index', 'orders.*', 'Tellimused'],
                 ['calculator.index', 'calculator.*', 'Kalkulaator'],
+                ['wall-letters.index', 'wall-letters.*', 'Seinatähed'],
                 ['customers.index', 'customers.*', 'Kliendid'],
                 ['printers.index', 'printers.*', 'Printerid'],
                 ['materials.index', 'materials.*', 'Ladu'],

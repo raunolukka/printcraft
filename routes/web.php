@@ -17,6 +17,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('mudelid/{token}/{file}', ModelFileController::class)->name('models.file');
     Route::livewire('kliendid', 'pages::customers.index')->name('customers.index');
     Route::livewire('kalkulaator', 'pages::calculator.index')->name('calculator.index');
+    Route::livewire('seinatahed', 'pages::wall-letters.index')->name('wall-letters.index');
     Route::livewire('printerid', 'pages::printers.index')->name('printers.index');
     Route::livewire('ladu', 'pages::materials.index')->name('materials.index');
     Route::redirect('materjalid', '/ladu');

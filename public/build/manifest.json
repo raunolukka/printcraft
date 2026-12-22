@@ -57,6 +57,12 @@
     "src": "node_modules/barcode-detector/dist/es/ponyfill.js",
     "isDynamicEntry": true
   },
+  "node_modules/opentype.js/dist/opentype.mjs": {
+    "file": "assets/opentype-jn5vKMq2.js",
+    "name": "opentype",
+    "src": "node_modules/opentype.js/dist/opentype.mjs",
+    "isDynamicEntry": true
+  },
   "node_modules/pdfjs-dist/build/pdf.mjs": {
     "file": "assets/pdf-YwugTw7Y.js",
     "name": "pdf",
@@ -141,7 +147,7 @@
     ]
   },
   "resources/css/app.css": {
-    "file": "assets/app-BICBzg-A.css",
+    "file": "assets/app-DHX3J75S.css",
     "name": "app",
     "names": [
       "app.css"
@@ -150,7 +156,7 @@
     "isEntry": true
   },
   "resources/js/app.js": {
-    "file": "assets/app-tig6v5ee.js",
+    "file": "assets/app-CRgXIRkr.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
@@ -164,7 +170,10 @@
       "node_modules/barcode-detector/dist/es/ponyfill.js",
       "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm?url",
       "node_modules/pdfjs-dist/build/pdf.mjs",
-      "node_modules/pdfjs-dist/build/pdf.worker.min.mjs?url"
+      "node_modules/pdfjs-dist/build/pdf.worker.min.mjs?url",
+      "node_modules/opentype.js/dist/opentype.mjs",
+      "resources/js/wall-letters/geometry.js",
+      "resources/js/wall-letters/export.js"
     ]
   },
   "resources/js/passkeys.js": {
@@ -172,5 +181,17 @@
     "name": "passkeys",
     "src": "resources/js/passkeys.js",
     "isEntry": true
+  },
+  "resources/js/wall-letters/export.js": {
+    "file": "assets/export-BoBCgwFr.js",
+    "name": "export",
+    "src": "resources/js/wall-letters/export.js",
+    "isDynamicEntry": true
+  },
+  "resources/js/wall-letters/geometry.js": {
+    "file": "assets/geometry-DgFtMGi3.js",
+    "name": "geometry",
+    "src": "resources/js/wall-letters/geometry.js",
+    "isDynamicEntry": true
   }
 }

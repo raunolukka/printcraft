@@ -35,4 +35,26 @@ return [
         'timeout' => (int) env('BAMBU_TIMEOUT', 600),
     ],
 
+
+    /*
+    | Seinatähed: kliendi tekst 3D-prinditud tähtedeks, kinnitus kahepoolse teibiga.
+    | Kirjad on vabalt kasutatavad (SIL Open Font License), failid public/fonts/wall-letters.
+    */
+    'wall_letters' => [
+        'fonts' => [
+            'serif' => ['label' => 'Seriif (DM Serif Display)', 'file' => 'DMSerifDisplay-Regular.ttf'],
+            'bold' => ['label' => 'Paksud trükitähed (Archivo Black)', 'file' => 'ArchivoBlack-Regular.ttf'],
+            'round' => ['label' => 'Ümar (Paytone One)', 'file' => 'PaytoneOne-Regular.ttf'],
+            'script' => ['label' => 'Käekiri (Pacifico)', 'file' => 'Pacifico-Regular.ttf'],
+        ],
+
+        // Suurtähe kõrgus mm => vaikimisi hind tähe kohta km-ta (tühik tasuta). Muuda vastavalt oma hinnastusele.
+        'prices' => [50 => 2.50, 80 => 3.00, 100 => 3.50, 120 => 4.00, 150 => 4.80, 200 => 7.00],
+
+        'thickness' => 10,      // tähe paksus, mm
+        'recess_depth' => 0.5,  // teibi süvend tagaküljel, mm
+        'recess_margin' => 2.5, // süvendi kaugus tähe servast, mm
+        'fill_factor' => 0.6,   // grammide hinnang: tahke maht × tihedus × see (3 seina, 15% täide)
+    ],
+
 ];
