@@ -394,6 +394,9 @@ new class extends Component {
                     <div class="flex flex-wrap gap-2">
                         <flux:button size="sm" icon="plus" wire:click="addManualItem">Lisa käsitsi</flux:button>
                         <flux:button size="sm" icon="calculator" :href="route('calculator.index', ['tellimus' => $order->id])" wire:navigate>Lisa detail kalkulaatoriga</flux:button>
+                        @if ($order->wall_letters)
+                            <flux:button size="sm" icon="sparkles" :href="route('wall-letters.index', ['tellimus' => $order->id])" wire:navigate>Ava seinatähtede generaatoris</flux:button>
+                        @endif
                     </div>
                 </div>
 

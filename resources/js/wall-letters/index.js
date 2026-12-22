@@ -39,12 +39,20 @@ function density(type) {
 
 function applyCase(text, mode) {
     if (mode === 'upper') return text.toLocaleUpperCase('et-EE');
+    if (mode === 'lower') return text.toLocaleLowerCase('et-EE');
+    if (mode === 'first') {
+        const lower = text.toLocaleLowerCase('et-EE');
+
+        return lower.charAt(0).toLocaleUpperCase('et-EE') + lower.slice(1);
+    }
     if (mode === 'title') return text.toLocaleLowerCase('et-EE').replace(/(^|\s)(\S)/gu, (m, s, c) => s + c.toLocaleUpperCase('et-EE'));
 
     return text;
 }
 
 export function wallLetters(config) {
+    let lastLayout = null; // viimane paigutus šablooni jaoks (suur, ei pea olema reaktiivne)
+
     return {
         text: 'Kodu',
         font: Object.keys(config.fonts)[0],
@@ -52,6 +60,10 @@ export function wallLetters(config) {
         height: 150,
         spacing: 0,
         thickness: config.thickness,
+        minStroke: config.minStroke,
+        vatRate: config.vatRate,
+        imagePrice: true,
+        imageVat: config.vatRate > 0,
         recess: true,
         printerId: config.printers[0]?.id ?? null,
         materialId: config.materials[0]?.id ?? null,
@@ -65,10 +77,23 @@ export function wallLetters(config) {
         timer: null,
 
         init() {
+            const pre = config.prefill;
+            if (pre) {
+                if (pre.text) this.text = pre.text;
+                if (config.fonts[pre.font]) this.font = pre.font;
+                this.caseMode = pre.caseMode || 'asis';
+                this.height = pre.height || this.height;
+                if (config.prices[this.height] !== undefined) this.pricePerLetter = config.prices[this.height];
+                if (pre.colorMatch) {
+                    const re = new RegExp(pre.colorMatch, 'i');
+                    const hit = config.materials.find((m) => re.test(m.name));
+                    if (hit) this.materialId = hit.id;
+                }
+            }
             this.$watch('height', (h) => {
                 if (!this.priceTouched && config.prices[h] !== undefined) this.pricePerLetter = config.prices[h];
             });
-            for (const key of ['text', 'font', 'caseMode', 'height', 'spacing', 'thickness', 'recess', 'printerId', 'materialId']) {
+            for (const key of ['text', 'font', 'caseMode', 'height', 'spacing', 'thickness', 'minStroke', 'recess', 'printerId', 'materialId']) {
                 this.$watch(key, () => this.schedule());
             }
             this.schedule(0);
@@ -76,6 +101,10 @@ export function wallLetters(config) {
 
         get finalText() {
             return applyCase(this.text.replace(/\s+/g, ' ').trim(), this.caseMode);
+        },
+
+        get previewText() {
+            return this.finalText || 'Kodu';
         },
 
         get letters() {
@@ -116,7 +145,9 @@ export function wallLetters(config) {
                     capHeight: Number(this.height),
                     spacing: Number(this.spacing) || 0,
                     recessMargin: this.recess ? config.recessMargin : 0,
+                    minStroke: Math.max(0, Number(this.minStroke) || 0),
                 });
+                lastLayout = lay;
                 const meshes = lay.pieces.map((p) => pieceMesh(p, { thickness: Number(this.thickness), recessDepth: this.recess ? config.recessDepth : 0 }));
                 const { placed, plates } = arrange(meshes, this.printer.x, this.printer.y);
                 const mat = this.material;
@@ -131,6 +162,11 @@ export function wallLetters(config) {
                     grams,
                     materialCost: mat?.price ? grams / 1000 * mat.price : null,
                     missing: lay.missing,
+                    thickened: lay.thickened,
+                    // Printerid, mille alusele mahuvad kõik tükid (sama 6 mm ääris kui paigutusel)
+                    fitPrinters: config.printers
+                        .filter((pr) => meshes.every((m) => m.size.x + 12 <= pr.x && m.size.y + 12 <= pr.y))
+                        .map((pr) => pr.name),
                     pieces: lay.pieces.map((p, i) => ({
                         label: p.label,
                         w: p.box.w,
@@ -143,6 +179,7 @@ export function wallLetters(config) {
             } catch (e) {
                 this.error = e?.message || 'Tähtede arvutamine ebaõnnestus.';
                 this.result = null;
+                lastLayout = null;
             } finally {
                 this.busy = false;
             }
@@ -157,19 +194,67 @@ export function wallLetters(config) {
             return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" class="h-full w-full" role="img" aria-label="Tähtede eelvaade">${paths}</svg>`;
         },
 
-        async download() {
-            if (!this.meshes.length) return;
-            const { build3mf } = await lib();
-            const data = build3mf(this.meshes, `Seinatähed ${this.finalText}`);
-            const slug = this.finalText.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'tahed';
-            const blob = new Blob([data], { type: 'model/3mf' });
+        get slug() {
+            return this.finalText.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'tahed';
+        },
+
+        save(data, type, name) {
+            const blob = new Blob([data], { type });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = `Seinatahed_${slug}_${this.height}mm.3mf`;
+            a.download = name;
             document.body.appendChild(a);
             a.click();
             a.remove();
             setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        },
+
+        async download() {
+            if (!this.meshes.length) return;
+            const { build3mf } = await lib();
+            this.save(build3mf(this.meshes, `Seinatähed ${this.finalText}`), 'model/3mf', `Seinatahed_${this.slug}_${this.height}mm.3mf`);
+        },
+
+        async downloadTemplate() {
+            if (!lastLayout) return;
+            try {
+                const { buildTemplate } = await import('./template.js'); // jsPDF alles siis, kui vaja
+                const pdf = buildTemplate(lastLayout, {
+                    title: this.finalText,
+                    height: Number(this.height),
+                    font: config.fonts[this.font]?.label ?? '',
+                });
+                this.save(pdf, 'application/pdf', `Paigaldussabloon_${this.slug}_${this.height}mm.pdf`);
+            } catch (e) {
+                this.error = 'Šablooni tegemine ebaõnnestus: ' + (e?.message || e);
+            }
+        },
+
+        async downloadImage() {
+            if (!lastLayout) return;
+            try {
+                const { buildImage, colorFor } = await import('./image.js');
+                const mat = this.material;
+                const base = (String(mat?.type || mat?.name || '').match(/petg|pla|abs|asa/i)?.[0] || 'PETG').toUpperCase();
+                const gross = this.imageVat && this.vatRate > 0 ? this.total * (1 + this.vatRate / 100) : this.total;
+                const money = (v) => v.toLocaleString('et-EE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+                const cm = (mm) => (Math.round(mm / 10 * 10) / 10).toLocaleString('et-EE') + ' cm';
+                const blob = await buildImage(lastLayout, {
+                    color: colorFor(mat),
+                    text: this.finalText,
+                    details: `${config.fonts[this.font]?.label ?? ''} · kõrgus ${cm(Number(this.height))} · ${this.letters} ${this.letters === 1 ? 'täht' : 'tähte'}`,
+                    details2: `${base}, paksus ${Number(this.thickness)} mm · kahepoolne teip ja paigaldusšabloon kaasas`,
+                    price: this.imagePrice ? money(gross) : '',
+                    priceNote: this.vatRate > 0 ? (this.imageVat ? 'hind koos käibemaksuga' : 'hind käibemaksuta') : 'tühikud tasuta, saatmine lisandub',
+                    widthLabel: cm(this.result.width),
+                    footer: 'Printcraft · printcraft.ee',
+                    family: "'wl-montserrat', 'Helvetica Neue', Arial, sans-serif",
+                    thickness: Number(this.thickness),
+                });
+                this.save(blob, 'image/png', `Seinatahed_${this.slug}_${this.height}mm.png`);
+            } catch (e) {
+                this.error = 'Pildi tegemine ebaõnnestus: ' + (e?.message || e);
+            }
         },
 
         summary() {
@@ -181,6 +266,7 @@ export function wallLetters(config) {
                 height: Number(this.height),
                 thickness: Number(this.thickness),
                 recess: this.recess,
+                min_stroke: Math.max(0, Number(this.minStroke) || 0),
                 letters: this.letters,
                 pieces: this.result.pieces.length,
                 grams: Math.round(this.result.grams),

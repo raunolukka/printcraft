@@ -32,10 +32,12 @@ use Illuminate\Support\Facades\DB;
  * @property Carbon|null $invoice_date
  * @property PaymentStatus $payment_status
  * @property string|null $notes
+ * @property array<string, mixed>|null $wall_letters
  */
 #[Fillable([
     'number', 'customer_id', 'title', 'description', 'source', 'status', 'due_date', 'delivery_method', 'shipping_price',
     'received_at', 'answered_at', 'completed_at', 'invoice_number', 'invoice_date', 'payment_status', 'notes',
+    'wall_letters',
 ])]
 class Order extends Model
 {
@@ -54,6 +56,7 @@ class Order extends Model
             'delivery_method' => DeliveryMethod::class,
             'shipping_price' => 'decimal:2',
             'payment_status' => PaymentStatus::class,
+            'wall_letters' => 'array',
             'due_date' => 'date',
             'received_at' => 'datetime',
             'answered_at' => 'datetime',

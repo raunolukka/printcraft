@@ -6,6 +6,7 @@ use App\Models\Printer;
 use App\Support\Format;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
@@ -14,6 +15,7 @@ use Livewire\Component;
  * siin on ainult valikud ja tellimusele lisamine.
  */
 new #[Title('Seinatähed')] class extends Component {
+    #[Url(as: 'tellimus')]
     public ?int $order_id = null;
 
     #[Computed]
@@ -25,6 +27,7 @@ new #[Title('Seinatähed')] class extends Component {
         return [
             'fonts' => collect($cfg['fonts'])->map(fn ($f) => [
                 'label' => $f['label'],
+                'group' => $f['group'] ?? 'Muu',
                 'url' => asset('fonts/wall-letters/'.$f['file']),
             ])->all(),
             'printers' => Printer::active()->orderBy('name')->get()->map(fn (Printer $p) => [
@@ -36,18 +39,41 @@ new #[Title('Seinatähed')] class extends Component {
             'materials' => Material::active()
                 ->orderByRaw("case when lower(coalesce(type, name)) like '%petg%' then 0 else 1 end")
                 ->orderBy('name')->get()
+                // Tugimaterjal, PVA ja painduv TPU ei sobi seinatähtedeks
+                ->reject(fn (Material $m) => preg_match('/support|pva|tpu/i', $m->type.' '.$m->name) === 1)
                 ->map(fn (Material $m) => [
                     'id' => $m->id,
                     'name' => $m->name,
                     'type' => $m->type ?: $m->name,
                     'price' => $m->effectivePricePerKg($priced),
                     'stock' => (int) $m->stock_rolls,
+                    'color' => $m->color_hex,
                 ])->values()->all(),
             'prices' => collect($cfg['prices'])->map(fn ($p) => (float) $p)->all(),
             'thickness' => (float) $cfg['thickness'],
             'recessDepth' => (float) $cfg['recess_depth'],
             'recessMargin' => (float) $cfg['recess_margin'],
             'fillFactor' => (float) $cfg['fill_factor'],
+            'minStroke' => (float) ($cfg['min_stroke'] ?? 0),
+            'vatRate' => (float) ($cfg['vat_rate'] ?? 0),
+            // Veebivormi päringu valikud (tellimuse lehelt avades)
+            'prefill' => $this->prefill(),
+        ];
+    }
+
+    private function prefill(): ?array
+    {
+        $wl = $this->order_id ? Order::find($this->order_id)?->wall_letters : null;
+        if (! $wl) {
+            return null;
+        }
+
+        return [
+            'text' => (string) ($wl['text'] ?? ''),
+            'font' => (string) ($wl['font'] ?? ''),
+            'caseMode' => (string) ($wl['case_mode'] ?? 'asis'),
+            'height' => (int) ($wl['height'] ?? 150),
+            'colorMatch' => config('printcraft.wall_letters.public.colors.'.($wl['color'] ?? '').'.match'),
         ];
     }
 
@@ -76,6 +102,7 @@ new #[Title('Seinatähed')] class extends Component {
             'price_per_letter' => ['required', 'numeric', 'min:0', 'max:10000'],
             'width' => ['nullable', 'numeric', 'min:0'],
             'recess' => ['boolean'],
+            'min_stroke' => ['nullable', 'numeric', 'min:0', 'max:30'],
         ])->validate();
 
         $order = Order::findOrFail($this->order_id);
@@ -108,6 +135,11 @@ new #[Title('Seinatähed')] class extends Component {
 }; ?>
 
 <section class="w-full" x-data="wallLetters(@js($this->config))">
+    <style>
+        @foreach ($this->config['fonts'] as $key => $font)
+            @@font-face { font-family: 'wl-{{ $key }}'; src: url('{{ $font['url'] }}') format('truetype'); font-display: swap; }
+        @endforeach
+    </style>
     <h1 class="mb-6 font-heading text-2xl font-bold tracking-tight text-black">Seinatähed</h1>
 
     <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,0.75fr)]">
@@ -128,7 +160,9 @@ new #[Title('Seinatähed')] class extends Component {
                 </div>
                 <p class="mt-2 h-5 text-xs text-pc-muted">
                     <span x-show="busy" x-cloak>Arvutan tähti…</span>
-                    <span x-show="!busy && result?.pieces.some((p) => !p.fits)" x-cloak class="text-red-700">Punased tükid ei mahu valitud printeri alusele.</span>
+                    <span x-show="!busy && result?.pieces.some((p) => !p.fits)" x-cloak class="text-red-700"
+                          x-text="'Punased tükid ei mahu valitud printeri alusele. ' + (result?.fitPrinters?.length ? 'Mahuvad: ' + result.fitPrinters.join(', ') + '.' : 'Vähenda kõrgust või vali teine kiri.')"></span>
+                    <span x-show="!busy && result?.thickened.length && !result?.pieces.some((p) => !p.fits)" x-cloak>Õhukesed jooned paksendatud <span x-text="minStroke"></span> mm-ni: <span x-text="result?.thickened.join(' ')"></span></span>
                     <span x-show="!busy && result?.missing.length" x-cloak class="text-red-700">Selles kirjas puuduvad märgid: <span x-text="result?.missing.join(' ')"></span></span>
                 </p>
             </div>
@@ -137,23 +171,35 @@ new #[Title('Seinatähed')] class extends Component {
             <div class="pc-sheet space-y-4 p-5">
                 <flux:input x-model="text" label="Tekst" placeholder="nt Kodu, Mari & Jüri" maxlength="200" />
 
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <label class="block">
-                        <span class="mb-1.5 block text-sm font-medium text-zinc-800">Kiri</span>
-                        <select x-model="font" class="w-full rounded-lg border border-pc-rule bg-white px-3 py-2 text-sm text-zinc-900 shadow-xs">
-                            @foreach ($this->config['fonts'] as $key => $font)
-                                <option value="{{ $key }}">{{ $font['label'] }}</option>
-                            @endforeach
-                        </select>
-                    </label>
-                    <label class="block">
-                        <span class="mb-1.5 block text-sm font-medium text-zinc-800">Tähed</span>
-                        <select x-model="caseMode" class="w-full rounded-lg border border-pc-rule bg-white px-3 py-2 text-sm text-zinc-900 shadow-xs">
-                            <option value="asis">Nagu kirjutatud</option>
-                            <option value="upper">KÕIK SUURED</option>
-                            <option value="title">Iga Sõna Suurega</option>
-                        </select>
-                    </label>
+                <label class="block sm:w-1/2">
+                    <span class="mb-1.5 block text-sm font-medium text-zinc-800">Tähed</span>
+                    <select x-model="caseMode" class="w-full rounded-lg border border-pc-rule bg-white px-3 py-2 text-sm text-zinc-900 shadow-xs">
+                        <option value="asis">Nagu kirjutatud</option>
+                        <option value="upper">KÕIK SUURED</option>
+                        <option value="lower">kõik väikesed</option>
+                        <option value="first">Esimene täht suur</option>
+                        <option value="title">Iga Sõna Suurega</option>
+                    </select>
+                </label>
+
+                {{-- Kirjad: iga nupp näitab kliendi teksti selles kirjas --}}
+                <div class="space-y-3">
+                    <flux:label>Kiri</flux:label>
+                    @foreach (collect($this->config['fonts'])->groupBy('group', preserveKeys: true) as $group => $fonts)
+                        <div>
+                            <p class="mb-1.5 text-xs text-pc-muted">{{ $group }}</p>
+                            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                @foreach ($fonts as $key => $font)
+                                    <button type="button" x-on:click="font = @js($key)"
+                                        class="group flex min-w-0 flex-col items-start rounded-lg border px-3 py-2 text-left transition-colors"
+                                        :class="font === @js($key) ? 'border-black bg-white ring-1 ring-black' : 'border-pc-rule bg-white hover:border-zinc-400'">
+                                        <span class="w-full truncate text-xl leading-tight text-black" style="font-family: 'wl-{{ $key }}', sans-serif" x-text="previewText"></span>
+                                        <span class="mt-0.5 text-xs text-pc-muted">{{ $font['label'] }}</span>
+                                    </button>
+                                @endforeach
+                            </div>
+                        </div>
+                    @endforeach
                 </div>
 
                 <div class="space-y-2">
@@ -170,8 +216,10 @@ new #[Title('Seinatähed')] class extends Component {
                     </div>
                 </div>
 
-                <div class="grid gap-4 sm:grid-cols-3">
+                <div class="grid gap-4 sm:grid-cols-2">
                     <flux:input x-model.number.debounce.500ms="thickness" label="Paksus, mm" type="number" step="1" min="3" max="30" />
+                    <flux:input x-model.number.debounce.500ms="minStroke" label="Kitsaim joon vähemalt, mm" type="number" step="0.5" min="0" max="20"
+                        description="Õhemad kohad paksendatakse, et täht ei murduks. 0 = fondi järgi." />
                     <flux:input x-model.number.debounce.500ms="spacing" label="Lisavahe tähtede vahel, mm" type="number" step="1" min="-20" max="100" />
                     <label class="block">
                         <span class="mb-1.5 block text-sm font-medium text-zinc-800">Printer</span>
@@ -218,15 +266,29 @@ new #[Title('Seinatähed')] class extends Component {
                     <dd class="text-right text-black" x-text="result?.materialCost != null ? result.materialCost.toFixed(2).replace('.', ',') + ' €' : '–'"></dd>
                 </dl>
 
-                <flux:input x-model.number="pricePerLetter" x-on:input="priceTouched = true" label="Hind tähe kohta km-ta, €" type="number" step="0.10" min="0" />
+                <flux:input x-model.number="pricePerLetter" x-on:input="priceTouched = true" label="Hind tähe kohta, €" type="number" step="0.10" min="0" />
 
                 <div class="flex items-baseline justify-between border-t border-pc-rule pt-3">
-                    <span class="text-sm text-zinc-700">Kokku km-ta</span>
+                    <span class="text-sm text-zinc-700">Kokku</span>
                     <span class="font-heading text-2xl font-bold tabular-nums text-black" x-text="total.toFixed(2).replace('.', ',') + ' €'"></span>
                 </div>
 
                 <flux:button variant="primary" icon="arrow-down-tray" class="w-full" x-on:click="download()" x-bind:disabled="!result || busy">Laadi alla 3MF</flux:button>
                 <p class="text-xs text-pc-muted">Tähed on alusel esikülg all ja peegelpildis, nii et seinal on kiri õigetpidi. Tugesid pole vaja.</p>
+                <flux:button icon="document-arrow-down" class="w-full" x-on:click="downloadTemplate()" x-bind:disabled="!result || busy">Paigaldusšabloon (PDF)</flux:button>
+                <p class="text-xs text-pc-muted">Tähtede piirjooned 1:1 A4 lehtedel koos alusjoone ja juhendiga. Pane kliendile pakki: tähed lähevad seinale täpselt nagu eelvaates.</p>
+            </div>
+
+            <div class="space-y-3 p-5">
+                <h2 class="font-heading text-base font-semibold text-black">Pilt kliendile</h2>
+                <p class="text-xs text-pc-muted">Tähed seinal materjali värviga, mõõdud ja hind. Saada Messengeris või Instagramis vastuseks.</p>
+                <label class="flex items-center gap-2 text-sm text-zinc-800">
+                    <input type="checkbox" x-model="imagePrice" class="size-4 rounded border-pc-rule"> Näita hinda
+                </label>
+                <label class="flex items-center gap-2 text-sm text-zinc-800" x-show="imagePrice && vatRate > 0">
+                    <input type="checkbox" x-model="imageVat" class="size-4 rounded border-pc-rule"> Hind koos käibemaksuga (<span x-text="vatRate"></span> %)
+                </label>
+                <flux:button icon="photo" class="w-full" x-on:click="downloadImage()" x-bind:disabled="!result || busy">Laadi alla pilt (PNG)</flux:button>
             </div>
 
             <div class="space-y-3 p-5">

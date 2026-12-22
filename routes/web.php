@@ -7,6 +7,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard')->name('home');
 
+// Avalik: kliendi seinatähtede päring (Facebooki ja Instagrami lingist)
+Route::livewire('seinatahed/tellimus', 'pages::public.wall-letters')->name('public.wall-letters');
+
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::view('dashboard', 'dashboard')->name('dashboard');
 

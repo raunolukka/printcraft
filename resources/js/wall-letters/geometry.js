@@ -9,15 +9,19 @@ import earcut from 'earcut';
 
 const SCALE = 100; // Clipperi täisarvud: 0,01 mm
 
-/** Fondi suurtähe kõrgus fondi ühikutes. */
+/**
+ * Fondi suurtähe kõrgus fondi ühikutes: H-tähe ülaserv. Fondi tabeli väärtus
+ * on mõnes fondis vale (Courgette'is 301 ühikut 1555 asemel).
+ */
 function capUnits(font) {
-    const fromTable = font.tables.os2?.sCapHeight;
-    if (fromTable && fromTable > 0) {
-        return fromTable;
+    const h = font.charToGlyph('H');
+    if (h && h.index !== 0) {
+        const top = h.getBoundingBox().y2;
+        if (top > 0) return top;
     }
-    const box = font.charToGlyph('H').getBoundingBox();
+    const fromTable = font.tables.os2?.sCapHeight;
 
-    return box.y2 - box.y1 || font.unitsPerEm * 0.7;
+    return fromTable > 0 ? fromTable : font.unitsPerEm * 0.7;
 }
 
 /** Joonistuskäsud lamedateks kontuurideks (y üles). */
@@ -180,7 +184,7 @@ function bounds(points) {
  *
  * @returns {{pieces: Array, width: number, height: number, missing: string[]}}
  */
-export function layoutText(font, text, { capHeight = 150, spacing = 0, recessMargin = 2.5, minRecessArea = 40 } = {}) {
+export function layoutText(font, text, { capHeight = 150, spacing = 0, recessMargin = 2.5, minRecessArea = 40, minStroke = 0 } = {}) {
     const fontSize = capHeight * font.unitsPerEm / capUnits(font);
     const glyphs = [];
     const missing = [];
@@ -191,8 +195,14 @@ export function layoutText(font, text, { capHeight = 150, spacing = 0, recessMar
         const char = chars[index] ?? '';
         if (glyph.index === 0 && char.trim() !== '') missing.push(char);
         const offset = index * spacing;
-        const contours = flatten(glyph.getPath(gx + offset, gy, size).commands);
-        glyphs.push({ char, contours });
+        let contours = bridgeGaps(flatten(glyph.getPath(gx + offset, gy, size).commands), capHeight);
+        let thickened = false;
+        if (minStroke > 0 && contours.length) {
+            const before = contours;
+            contours = enforceMinStroke(contours, minStroke);
+            thickened = contours !== before;
+        }
+        glyphs.push({ char, contours, thickened });
         index++;
     });
 
@@ -229,7 +239,93 @@ export function layoutText(font, text, { capHeight = 150, spacing = 0, recessMar
 
     const box = bounds(pieces.flatMap((p) => p.outer));
 
-    return { pieces, width: pieces.length ? box.w : 0, height: pieces.length ? box.h : 0, box, fontSize, missing: [...new Set(missing)] };
+    const thickened = [...new Set(glyphs.filter((g) => g.thickened).map((g) => g.char))];
+
+    return { pieces, width: pieces.length ? box.w : 0, height: pieces.length ? box.h : 0, box, fontSize, missing: [...new Set(missing)], thickened };
+}
+
+/**
+ * Mõnes kirjas (nt DM Serif K ja k) puudutavad tähe osad teineteist vaid
+ * peaaegu: vahe on alla millimeetri. Prinditult tuleks siis kaks lahtist
+ * tükki. Sellise tähe osad liidetakse (sulgemine: laiendus ja tagasi), aga
+ * ainult tähe sees ja ainult siis, kui tükke jääb vähemaks. i täpp ja
+ * täpitähtede märgid jäävad eraldi, sest nende vahe on palju suurem.
+ */
+function bridgeGaps(contours, capHeight) {
+    if (contours.length < 2) return contours;
+    const parts = regionsFromTree(union(contours.map(toInt))).filter((r) => regionArea(r) > 1);
+    if (parts.length < 2) return contours;
+
+    const d = Math.max(0.4, capHeight * 0.008) * SCALE;
+    const merged = new ClipperLib.Paths();
+    const c = new ClipperLib.Clipper();
+    c.AddPaths(contours.map(toInt), ClipperLib.PolyType.ptSubject, true);
+    c.Execute(ClipperLib.ClipType.ctUnion, merged, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+    const grown = new ClipperLib.Paths();
+    const out = new ClipperLib.ClipperOffset(2, 0.05 * SCALE);
+    out.AddPaths(merged, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
+    out.Execute(grown, d);
+    const closed = new ClipperLib.Paths();
+    const back = new ClipperLib.ClipperOffset(2, 0.05 * SCALE);
+    back.AddPaths(grown, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
+    back.Execute(closed, -d);
+
+    const regions = regionsFromTree(union(closed)).filter((r) => regionArea(r) > 1);
+    if (regions.length >= parts.length) return contours;
+
+    return asFontContours(regions, contours);
+}
+
+/** Piirkonnad tagasi kontuurideks fondi enda keerdumissuunaga, et liit teiste tähtedega töötaks. */
+function asFontContours(regions, original) {
+    const largest = original.reduce((a, b) => (Math.abs(signedArea(b)) > Math.abs(signedArea(a)) ? b : a));
+    const outerCcw = signedArea(largest) > 0;
+
+    return regions.flatMap((r) => [orient(r.outer, outerCcw), ...r.holes.map((h) => orient(h, !outerCcw))]);
+}
+
+function offsetPaths(paths, delta) {
+    const co = new ClipperLib.ClipperOffset(2, 0.05 * SCALE);
+    co.AddPaths(paths, ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
+    const out = new ClipperLib.Paths();
+    co.Execute(out, delta);
+
+    return out;
+}
+
+function clip(subject, clipPaths, type) {
+    const c = new ClipperLib.Clipper();
+    c.AddPaths(subject, ClipperLib.PolyType.ptSubject, true);
+    if (clipPaths) c.AddPaths(clipPaths, ClipperLib.PolyType.ptClip, true);
+    const out = new ClipperLib.Paths();
+    c.Execute(type, out, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+
+    return out;
+}
+
+/**
+ * Õhukesed jooned paksemaks, et prinditud täht ei murduks: jämedad jooned
+ * jäävad samaks, ainult minStroke'ist kitsamad kohad (seriifkirja juuksepeen
+ * joon, K haru, U parem jalg, teravad seriifid) kasvavad 0,5 mm kaupa
+ * mõlemalt poolt, kuni neid enam pole. Täisnurga nurgad ei loe.
+ */
+function enforceMinStroke(contours, minStroke) {
+    let paths = clip(contours.map(toInt), null, ClipperLib.ClipType.ctUnion);
+    if (!paths.length) return contours;
+
+    const r = (minStroke / 2) * SCALE;
+    const minThinArea = minStroke * minStroke * 0.3 * SCALE * SCALE;
+    const thinParts = (p) => clip(p, offsetPaths(offsetPaths(p, -r), r), ClipperLib.ClipType.ctDifference)
+        .filter((t) => Math.abs(ClipperLib.Clipper.Area(t)) > minThinArea);
+
+    let thin = thinParts(paths);
+    if (!thin.length) return contours;
+    for (let step = 0; step < Math.ceil(minStroke) && thin.length; step++) {
+        paths = clip(paths.concat(offsetPaths(thin, 0.5 * SCALE)), null, ClipperLib.ClipType.ctUnion);
+        thin = thinParts(paths);
+    }
+
+    return asFontContours(regionsFromTree(union(paths)).filter((reg) => regionArea(reg) > 1), contours);
 }
 
 function recessFor(piece, margin, minArea) {

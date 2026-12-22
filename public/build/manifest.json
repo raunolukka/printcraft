@@ -1,4 +1,8 @@
 {
+  "_browser-B1speb9a.js": {
+    "file": "assets/browser-B1speb9a.js",
+    "name": "browser"
+  },
   "_fonts-DlVm12YB.css": {
     "file": "assets/fonts-DlVm12YB.css",
     "src": "_fonts-DlVm12YB.css"
@@ -51,11 +55,40 @@
     "file": "assets/roboto-700-normal-YuyVweIx.woff",
     "src": "_roboto-700-normal-YuyVweIx.woff"
   },
+  "_rolldown-runtime-WkwZ5CU-.js": {
+    "file": "assets/rolldown-runtime-WkwZ5CU-.js",
+    "name": "rolldown-runtime"
+  },
   "node_modules/barcode-detector/dist/es/ponyfill.js": {
     "file": "assets/ponyfill-DxF6ELAF.js",
     "name": "ponyfill",
     "src": "node_modules/barcode-detector/dist/es/ponyfill.js",
     "isDynamicEntry": true
+  },
+  "node_modules/canvg/lib/index.es.js": {
+    "file": "assets/index.es-d0zJAaku.js",
+    "name": "index.es",
+    "src": "node_modules/canvg/lib/index.es.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js",
+      "resources/js/wall-letters/template.js"
+    ]
+  },
+  "node_modules/dompurify/dist/purify.es.mjs": {
+    "file": "assets/purify.es-CXGj_5Mw.js",
+    "name": "purify.es",
+    "src": "node_modules/dompurify/dist/purify.es.mjs",
+    "isDynamicEntry": true
+  },
+  "node_modules/html2canvas/dist/html2canvas.js": {
+    "file": "assets/html2canvas-zRALU_B7.js",
+    "name": "html2canvas",
+    "src": "node_modules/html2canvas/dist/html2canvas.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js"
+    ]
   },
   "node_modules/opentype.js/dist/opentype.mjs": {
     "file": "assets/opentype-jn5vKMq2.js",
@@ -147,7 +180,7 @@
     ]
   },
   "resources/css/app.css": {
-    "file": "assets/app-DHX3J75S.css",
+    "file": "assets/app-cU12abvv.css",
     "name": "app",
     "names": [
       "app.css"
@@ -156,7 +189,7 @@
     "isEntry": true
   },
   "resources/js/app.js": {
-    "file": "assets/app-CRgXIRkr.js",
+    "file": "assets/app-BAG9KYRt.js",
     "name": "app",
     "src": "resources/js/app.js",
     "isEntry": true,
@@ -173,7 +206,9 @@
       "node_modules/pdfjs-dist/build/pdf.worker.min.mjs?url",
       "node_modules/opentype.js/dist/opentype.mjs",
       "resources/js/wall-letters/geometry.js",
-      "resources/js/wall-letters/export.js"
+      "resources/js/wall-letters/export.js",
+      "resources/js/wall-letters/template.js",
+      "resources/js/wall-letters/image.js"
     ]
   },
   "resources/js/passkeys.js": {
@@ -183,15 +218,43 @@
     "isEntry": true
   },
   "resources/js/wall-letters/export.js": {
-    "file": "assets/export-BoBCgwFr.js",
+    "file": "assets/export-Cimndz_h.js",
     "name": "export",
     "src": "resources/js/wall-letters/export.js",
-    "isDynamicEntry": true
+    "isDynamicEntry": true,
+    "imports": [
+      "_browser-B1speb9a.js"
+    ]
   },
   "resources/js/wall-letters/geometry.js": {
-    "file": "assets/geometry-DgFtMGi3.js",
+    "file": "assets/geometry-BS0HPEH5.js",
     "name": "geometry",
     "src": "resources/js/wall-letters/geometry.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js"
+    ]
+  },
+  "resources/js/wall-letters/image.js": {
+    "file": "assets/image-DdTO2Iwr.js",
+    "name": "image",
+    "src": "resources/js/wall-letters/image.js",
     "isDynamicEntry": true
+  },
+  "resources/js/wall-letters/template.js": {
+    "file": "assets/template-CONpNmH7.js",
+    "name": "template",
+    "src": "resources/js/wall-letters/template.js",
+    "isDynamicEntry": true,
+    "imports": [
+      "_rolldown-runtime-WkwZ5CU-.js",
+      "_browser-B1speb9a.js",
+      "resources/js/app.js"
+    ],
+    "dynamicImports": [
+      "node_modules/html2canvas/dist/html2canvas.js",
+      "node_modules/dompurify/dist/purify.es.mjs",
+      "node_modules/canvg/lib/index.es.js"
+    ]
   }
 }

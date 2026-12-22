@@ -20,12 +20,18 @@ class WallLettersTest extends TestCase
         $this->actingAs(User::factory()->create());
         Printer::create(['name' => 'Bambu Lab H2D', 'build_x' => 325, 'build_y' => 320]);
         Material::create(['name' => 'Bambu Lab PETG Basic Black', 'type' => 'PETG', 'price_per_kg' => 8]);
+        Material::create(['brand' => 'Bambu Lab', 'type' => 'Support for PLA/PETG', 'color_name' => 'Nature', 'price_per_kg' => 8]);
+        Material::create(['brand' => 'Bambu Lab', 'type' => 'TPU 95A HF', 'color_name' => 'Black', 'price_per_kg' => 24]);
 
         $this->get(route('wall-letters.index'))
             ->assertOk()
             ->assertSee('Seinatähed')
             ->assertSee('DMSerifDisplay-Regular.ttf')
-            ->assertSee('Bambu Lab H2D (325×320)');
+            ->assertSee('Lobster')
+            ->assertSee('Paigaldusšabloon (PDF)')
+            ->assertSee('Bambu Lab H2D (325×320)')
+            ->assertDontSee('Support for PLA/PETG')
+            ->assertDontSee('TPU 95A HF');
 
         foreach (config('printcraft.wall_letters.fonts') as $font) {
             $this->assertFileExists(public_path('fonts/wall-letters/'.$font['file']));
